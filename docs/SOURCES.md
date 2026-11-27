@@ -51,6 +51,21 @@ The review date records when each URL was checked. A reviewed landing page suppo
 | https://cngn.co/terms-and-condition | 2026-11-27 | The issuer’s terms cover holding and use, describe general eligibility conditions, and reserve issuer burn-to-naira redemption for verified users with KYC-compliant accounts. Network or processing fees may apply. | The terms do not establish a supplier-usable redemption route for cNGN received on Celo or eligibility for our supplier. Textile Celo-to-NGN redemption remains unverified. |
 | https://www.loops.house/agents-open-for-business | 2026-11-27 | The Textile track requires a tagged conversion in the product flow on Celo mainnet, local stablecoin payment reaching an outside-team recipient, and ERC-8004 identity. The listed requirements do not specify a bank off-ramp. The event’s independence definition excludes wallets funded by the team or its main funder. | SewRelay supplier consent is pending. Claude’s internal qualification paths are recorded in [DECISIONS.md](DECISIONS.md#phase-7a-supplier-validation). |
 
+## Phase 7A closeout and Phase 7B planning
+
+| URL | Review date (UTC) | Version or scope | Supported claim and limitation |
+| --- | --- | --- | --- |
+| https://docs.celo.org/build/agents/8004 | 2026-11-27 | ERC-8004 on Celo mainnet | Lists the Identity Registry and the `register(string agentURI)` overload and `Registered` event. The actual SewRelay ownership and wallet path remain undecided and untested. |
+| https://ercs.ethereum.org/ERCS/erc-8004 | 2026-11-27 | ERC-8004 specification | Defines registration overloads, ERC-721 identity and the indexed agent ID and owner in `Registered`. A simulated return is not a minted ID. |
+| https://github.com/erc-8004/erc-8004-contracts | 2026-11-27 | Curated upstream registry repository | Describes the upgradeable Identity Registry, initial wallet assignment and verified wallet changes. Upstream source does not establish deployed implementation equivalence. |
+| https://docs.celo.org/build/tools/nodes/forno | 2026-11-27 | Public Celo HTTPS RPC | Documents the mainnet Forno endpoint used for [unsigned synthetic registry observations](evidence/phase-7a/erc8004/README.md). Estimates do not include the eventual Altana route. |
+| https://fx-docs.textilecredit.com/api/v2/rfq.html | 2026-11-27 | API v2 | Documents firm request, status, submit report and release. Cancellation releases inventory while quoted and leaves the signed order valid until its deadline. No firm request was made. |
+| https://fx-docs.textilecredit.com/api/v2/authentication.html | 2026-11-27 | API v2 | Documents wallet proof, sell-token funding and private claim-token handling. Textile acceptance of the actual Altana wallet and owner proof remains unverified. |
+| https://www.loops.house/agents-open-for-business | 2026-11-27 | Event FAQ | Links Celo test faucets and describes per-claim amounts, intended uses and time window. Reading the FAQ cannot verify available balances or eligibility. |
+| https://app.faucetdrops.io/faucet/celo-agentic-hackathons-celo-3585 | 2026-11-27 | CELO campaign | Official event link resolved to a named campaign loading shell. No remaining balance or verified contract mapping was available in the reviewed public response. |
+| https://app.faucetdrops.io/faucet/celo-agentic-hackathons-usdt-c654 | 2026-11-27 | USD₮ campaign | Official event link resolved to a named campaign loading shell. No remaining balance or verified contract mapping was available in the reviewed public response. |
+| https://www.faucetdrops.io/terms | 2026-11-27 | Terms updated 2025-08-15 | Describes permitted use, supported wallet/network requirements for wallet use, user responsibility and prohibitions on abuse. The campaign-linked app terms URL did not load in the source reader. No faucet was redeemed. |
+
 ## Fetch history
 
 - The first Loops fetch timed out during scaffold initialization on 2026-11-27. A later review that day retrieved the page. The fetch failures for Agent Vault, Celo x402 and buy remain recorded above.
