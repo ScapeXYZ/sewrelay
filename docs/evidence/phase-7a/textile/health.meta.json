@@ -1,0 +1,7 @@
+{
+  "utc": "2026-11-27T15:22:01.2361930Z",
+  "method": "GET",
+  "url": "https://api.textilecredit.com/v2/health",
+  "httpStatus": "200",
+  "curlExit": 0
+}

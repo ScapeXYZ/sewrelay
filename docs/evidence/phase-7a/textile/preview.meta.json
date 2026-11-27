@@ -1,0 +1,7 @@
+{
+  "utc": "2026-11-27T15:23:18.7825389Z",
+  "method": "POST",
+  "url": "https://api.textilecredit.com/v2/rfq/preview",
+  "httpStatus": "200",
+  "curlExit": 0
+}

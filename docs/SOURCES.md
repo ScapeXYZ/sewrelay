@@ -4,15 +4,24 @@ The review date records when each URL was checked. A reviewed landing page suppo
 
 | URL | Review date (UTC) | Version | Supported claim | Status |
 | --- | --- | --- | --- | --- |
-| https://www.loops.house/agents-open-for-business | 2026-11-27 | — | — | Fetch timed out. Rules and repository association unverified. |
+| https://www.loops.house/agents-open-for-business | 2026-11-27 | — | Event rules, judging weights, submission deadline, Textile track requirements, independent-user definition and Celo token addresses. | Independently verified by ChatGPT on 2026-11-27 and rechecked during closeout. SewRelay repository association remains unverified. |
 | https://github.com/celo-org/attribution-tags | 2026-11-27 | ERC-8021 | Celo publishes a builder-code attribution SDK. | Repository overview reviewed. SDK source and release not reviewed. |
 | https://fx-docs.textilecredit.com/ | 2026-11-27 | API v2 (RFQ and Ramp) | Textile documents an onchain FX rail for stablecoins. | Overview reviewed. SewRelay compatibility unverified. |
 | https://docs.altana.network/ | 2026-11-27 | — | Altana lists smart agentic wallet, session, ERC-8004 and attribution documentation. | Welcome page reviewed. SDK source and SewRelay compatibility unverified. |
 | https://docs.celo.org/ | 2026-11-27 | — | Celo publishes network and transaction documentation. | Landing page reviewed. |
+| https://docs.celo.org/build/agents/8004 | 2026-11-27 | ERC-8004 | Documents identity registration, agent wallet ownership and Celo registry deployments. | Independently verified by ChatGPT on 2026-11-27 and rechecked during closeout. SewRelay registration remains unauthorized and untested. |
+| https://fx-docs.textilecredit.com/api/v2/rfq.html | 2026-11-27 | API v2 | The exact-input preview accepts chain ID, token addresses and a gross sell amount in atomic units. It can return an indicative price, available sell depth or a no-quote reason. | Preview schema reviewed. Prices are indicative and inventory is unreserved. |
+| https://fx-docs.textilecredit.com/api/v2/authentication.html | 2026-11-27 | API v2 | Preview requires neither proof of control nor an API key. Keyless firm requests have separate proof and funds checks. | Authentication documentation reviewed. Firm requests were outside this phase. |
+| https://docs.celo.org/build/tools/nodes/forno | 2026-11-27 | — | Lists `https://forno.celo.org` as Celo mainnet's public HTTPS RPC. | Documentation reviewed. Live observations are recorded separately. |
+| https://fx-docs.textilecredit.com/protocol/address-book | 2026-11-27 | — | Lists the same Celo mainnet USD₮ and cNGN addresses as Loops. | Both addresses cross-checked. Decimals require on-chain verification. |
 | https://docs.agentvault.io/ | 2026-11-27 | — | — | Unread. URL could not be fetched. |
 | https://docs.self.xyz/ | 2026-11-27 | — | Self publishes documentation for human and agent identity verification. | Landing page reviewed. |
 | https://x402.celo.org/ | 2026-11-27 | — | — | Unread. The page returned no readable content. |
 | https://usebuy.ai/ | 2026-11-27 | — | — | Unread. URL could not be fetched. |
+
+## Fetch history
+
+- The first Loops fetch timed out during scaffold initialization on 2026-11-27. A later review that day retrieved the page. The fetch failures for Agent Vault, Celo x402 and buy remain recorded above.
 
 ## Open technical questions
 
