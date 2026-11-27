@@ -1,0 +1,7 @@
+{
+  "method": "GET",
+  "url": "https://api.textilecredit.com/v2/ramp/providers?fiat=NGN&token=CNGN&chainId=42220&side=sell",
+  "utc": "2026-11-27T15:38:18.8482933Z",
+  "httpStatus": "200",
+  "curlExit": 0
+}

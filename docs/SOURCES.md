@@ -25,6 +25,24 @@ The review date records when each URL was checked. A reviewed landing page suppo
 | https://x402.celo.org/ | 2026-11-27 | — | — | Unread. The page returned no readable content. |
 | https://usebuy.ai/ | 2026-11-27 | — | — | Unread. URL could not be fetched. |
 
+## Steps 9 and 11 follow-up review
+
+| URL | Verification date (UTC) | Version | Supported claim | Status and limitation |
+| --- | --- | --- | --- | --- |
+| https://docs.celo.org/build/agents/8004 | 2026-11-27 | ERC-8004 | Celo documents the identity and reputation deployments, identity ownership and agent wallet assignment. | Rechecked. SewRelay registration remains unauthorized and untested. |
+| https://docs.altana.network/sdk/balances | 2026-11-27 | Live reference, version unspecified | Documents signer-free native and ERC-20 reads, chain selection, multicall and raw token amounts. | Docs reviewed. SewRelay did not invoke the SDK. Token reads can fail independently. |
+| https://docs.altana.network/sdk/create-wallet | 2026-11-27 | Live reference, version unspecified | Documents counterfactual provisioning, configured chains, the first execution and signer handling. Omitting the signer can generate a key. | Docs reviewed. Wallet creation, key generation and registration remain outside authorization. |
+| https://fx-docs.textilecredit.com/api/v2/errors.html | 2026-11-27 | API v2 | Documents stable error codes, request IDs and validation details. | Docs reviewed. Specific failure paths and retry behavior were not exercised. |
+| https://fx-docs.textilecredit.com/protocol/address-book | 2026-11-27 | Live address book, version unspecified | Lists Celo token contracts and the cNGN/USDT RFQ corridor. | Rechecked. The RFQ listing does not establish a fiat redemption route. |
+| https://github.com/celo-org/attribution-tags/blob/main/BUILDERS.md | 2026-11-27 | ERC-8021, SDK 0.5.0 in the reviewed repository manifest | Describes suffix layering and verification of successful nested intents from known Altana Orchestrators using `verifyTx` and `verifyIntents`. | Official verification path documented. SewRelay has no transaction or independent Loops credit confirmation. |
+| https://github.com/celo-org/attribution-tags | 2026-11-27 | ERC-8021, SDK 0.5.0 in [sdk/package.json](https://raw.githubusercontent.com/celo-org/attribution-tags/main/sdk/package.json) | Celo publishes the attribution SDK for tag encoding and verification. | Overview, builder guide and manifest reviewed. npm release parity and Loops credit remain unverified. |
+| https://fx-docs.textilecredit.com/api/v2/ramp/ | 2026-11-27 | Ramp API v2 | Providers perform banking and compliance. The API exposes public provider discovery separately from customer and payout actions. | Docs reviewed. No provider advertised the filtered Celo sell route during discovery. |
+| https://fx-docs.textilecredit.com/api/v2/ramp/transfers.html | 2026-11-27 | Ramp API v2 | Discovery filters include fiat, token, chain and side. Transfer creation books the transfer and returns payment instructions. | [Discovery evidence](evidence/phase-7a/offramp/README.md). Query returned an empty list. No transfer tested. |
+| https://fx-docs.textilecredit.com/api/v2/ramp/customers.html | 2026-11-27 | Ramp API v2 | Documents provider customer records and verification, with different requirements for buy and sell. | Docs reviewed. No customer profile or KYC submitted. Supplier acceptance remains unverified. |
+| https://fx-docs.textilecredit.com/api/v2/authentication.html | 2026-11-27 | API v2 | Wallet-bound Ramp writes require proof of control even with a partner API key. | Ramp authentication rechecked. Only credential-free discovery was called. |
+| https://registry.npmjs.org/loopshouse/0.7.1 | 2026-11-27 | 0.7.1 | Registry metadata and published tarball integrity support identification of the inspected artifact. | [Static package review](evidence/phase-7a/loops/package-review.md). Runtime behavior, upstream source provenance and transitive dependencies unverified. |
+| https://docs.npmjs.com/cli/v11/commands/npm-pack/ | 2026-11-27 | npm CLI v11 | Documents tarball retrieval and the scripts-disabled option. | Reviewed the versioned command page after the supplied short URL returned no readable text. |
+
 ## Fetch history
 
 - The first Loops fetch timed out during scaffold initialization on 2026-11-27. A later review that day retrieved the page. The fetch failures for Agent Vault, Celo x402 and buy remain recorded above.
