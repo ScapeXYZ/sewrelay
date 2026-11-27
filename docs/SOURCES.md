@@ -43,6 +43,14 @@ The review date records when each URL was checked. A reviewed landing page suppo
 | https://registry.npmjs.org/loopshouse/0.7.1 | 2026-11-27 | 0.7.1 | Registry metadata and published tarball integrity support identification of the inspected artifact. | [Static package review](evidence/phase-7a/loops/package-review.md). Runtime behavior, upstream source provenance and transitive dependencies unverified. |
 | https://docs.npmjs.com/cli/v11/commands/npm-pack/ | 2026-11-27 | npm CLI v11 | Documents tarball retrieval and the scripts-disabled option. | Reviewed the versioned command page after the supplied short URL returned no readable text. |
 
+## Step 9 supplier usability review
+
+| URL | Verification date (UTC) | Supported claim | Limitation |
+| --- | --- | --- | --- |
+| https://cngn.co/blog/cngn-for-merchant-settlement-and-treasury-how-local-stablecoins-change-everyday-commerce | 2026-11-27 | The issuer documents receiving, holding and transferring cNGN on supported networks and describes merchant and supplier settlement as potential uses. | General capabilities are documented. Direct usability for our supplier is unverified. |
+| https://cngn.co/terms-and-condition | 2026-11-27 | The issuer’s terms cover holding and use, describe general eligibility conditions, and reserve issuer burn-to-naira redemption for verified users with KYC-compliant accounts. Network or processing fees may apply. | The terms do not establish a supplier-usable redemption route for cNGN received on Celo or eligibility for our supplier. Textile Celo-to-NGN redemption remains unverified. |
+| https://www.loops.house/agents-open-for-business | 2026-11-27 | The Textile track requires a tagged conversion in the product flow on Celo mainnet, local stablecoin payment reaching an outside-team recipient, and ERC-8004 identity. The listed requirements do not specify a bank off-ramp. The event’s independence definition excludes wallets funded by the team or its main funder. | SewRelay supplier consent is pending. Claude’s internal qualification paths are recorded in [DECISIONS.md](DECISIONS.md#phase-7a-supplier-validation). |
+
 ## Fetch history
 
 - The first Loops fetch timed out during scaffold initialization on 2026-11-27. A later review that day retrieved the page. The fetch failures for Agent Vault, Celo x402 and buy remain recorded above.
