@@ -1,6 +1,6 @@
 # SewRelay reduced MVP
 
-**Proposed scope. Phase 7B execution remains LOCKED.** SewRelay is the provisional name for a human-approved made-to-order production operations agent. The first pilot is one genuine upcoming job with an independent maker-owner and supplier. Fashion, printing, footwear, leather and other approved maker trades can qualify. [Product proposal](PRODUCT.md) · [Pilot protocol](PILOT.md)
+**Proposed scope. Phase 7B execution remains LOCKED.** SewRelay is the provisional name for a human-approved made-to-order production operations agent. The first pilot may be any genuine independent small production or procurement job. [Product proposal](PRODUCT.md) · [Pilot protocol](PILOT.md)
 
 ## Owner and supplier quotation workflow
 
@@ -35,7 +35,9 @@ Supplier portal, autonomous supplier contact, automatic bank off-ramp, autonomou
 
 TypeScript, Next.js, Postgres, a server-side worker, a Claude model for extraction and planning, and strict structured JSON schemas. Treat model output and forwarded content as untrusted. The model has no secrets, signer access or unrestricted execution. Final stack approval occurs in Phase 7C. Hosting remains undecided until Textile caller binding is established for the supported local signing and RFQ path. [Architecture proposal](ARCHITECTURE.md) · [T00 runbook](runbooks/7B-T00.md)
 
-## Provisional ERC-8004 architecture
+## ERC-8004 architecture
+
+**Superseded on November 28, 2026.** Claude withdrew the dedicated builder-controlled registry wallet default below. The Loops-entered agent wallet must be the ERC-8004 registrant. The actual wallet and its relationship to the Altana owner and session signer remain unresolved. The table and ABI notes below preserve the earlier proposal and source evidence. A later wallet binding does not establish Loops eligibility. [Current decision](DECISIONS.md#step-4-rules-verification-november-28-2026)
 
 | Role | Proposed boundary |
 | --- | --- |
@@ -50,4 +52,4 @@ The official Identity Registry ABI at commit `b9e466c250744a7e06b13dff9d3c2844ed
 | `setAgentWallet(uint256 agentId, address newWallet, uint256 deadline, bytes signature)` | Nonpayable write with no ABI return value. The matching implementation gates callers to the owner or approved operator and verifies control of the new wallet with EOA or ERC-1271 signature handling. This changes the recorded receiving wallet. Registry ownership remains a separate field. |
 | `getAgentWallet(uint256 agentId) view returns (address)` | Reads the existing recorded agent wallet. A transfer of registry identity clears the wallet field under the specification. |
 
-Registration initially associates the registrant with both registry ownership and the agent wallet. Moving the receiving role to the pilot wallet would need separate approvals and actual-wallet proof verification. The Loops event directs entrants to register from their agent wallet. Ask the organizer whether builder-owned registration plus later pilot-wallet binding, nested attribution and independent-user classification satisfy their rules. Keep eligibility and organizer credit unverified until that is resolved. No wallet binding or registration is authorized here. [ERC-8004 specification](https://ercs.ethereum.org/ERCS/erc-8004) · [Pinned official ABI](https://github.com/erc-8004/erc-8004-contracts/blob/b9e466c250744a7e06b13dff9d3c2844ed64f825/abis/IdentityRegistry.json) · [Pinned Solidity implementation](https://github.com/erc-8004/erc-8004-contracts/blob/b9e466c250744a7e06b13dff9d3c2844ed64f825/contracts/IdentityRegistryUpgradeable.sol#L126) · [Loops event instructions](https://www.loops.house/agents-open-for-business)
+Registration initially associates the registrant with both registry ownership and the agent wallet. Moving the receiving role to the pilot wallet would need separate approvals and actual-wallet proof verification. The Loops event directs entrants to register from their agent wallet. The builder-owned registration proposal above is superseded. Organizer credit for nested attribution and independent-user classification remain unverified. Keep eligibility and organizer credit unverified until that is resolved. No wallet binding or registration is authorized here. [ERC-8004 specification](https://ercs.ethereum.org/ERCS/erc-8004) · [Pinned official ABI](https://github.com/erc-8004/erc-8004-contracts/blob/b9e466c250744a7e06b13dff9d3c2844ed64f825/abis/IdentityRegistry.json) · [Pinned Solidity implementation](https://github.com/erc-8004/erc-8004-contracts/blob/b9e466c250744a7e06b13dff9d3c2844ed64f825/contracts/IdentityRegistryUpgradeable.sol#L126) · [Loops event instructions](https://www.loops.house/agents-open-for-business)

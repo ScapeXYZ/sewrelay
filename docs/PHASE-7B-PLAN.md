@@ -8,9 +8,9 @@ Require recorded evidence for each gate before execution. Planning does not sati
 
 1. Claude explicitly authorizes Phase 7B and the exact test scope.
 2. Steps 8 and 9 pass. Both are **OPEN** and independent supplier consent is **PENDING**.
-3. Required organizer clarifications arrive or Claude explicitly accepts and records the remaining risk. Step 4 remains pending. Resolve or record the disposition of Loops association, nested Altana attribution, Textile interoperability, ERC-8004 identity and x402 attribution where relevant. Risk acceptance cannot replace sponsor facts needed to construct a safe transaction.
+3. Required organizer clarifications arrive or Claude explicitly accepts and records the remaining risk. Step 4 remains pending. Resolve or record the disposition of Loops association, nested Altana attribution, Textile interoperability and actual ERC-8004 identity. x402 seller tagging is outside scope. Risk acceptance cannot replace sponsor facts needed to construct a safe transaction.
 4. The user and Claude approve the exact maximum budget and permitted actions. Each real financial action also requires human approval of the exact proposed operation.
-5. Confirm the owner signer, delegated wallet, isolated session signer and ERC-8004 registrant/owner and agent wallet architecture. Identify the production Celo delegation and Orchestrator and verify their deployment and behavior before relying on upstream enforcement.
+5. Confirm the owner signer, delegated wallet, isolated session signer and ERC-8004 architecture. The Loops-entered agent wallet must be the registrant. Claude withdrew the earlier dedicated builder-controlled registry owner default. The actual wallet and its Altana roles remain unresolved. Identify the production Celo delegation and Orchestrator and verify their deployment and behavior before relying on upstream enforcement.
 6. Configure and validate attribution before any counted transaction. Keep organizer credit separate from technical decoding. Use Celo mainnet 42220 for counted activity and retain all [project governance](../CLAUDE.md) and [event requirements](https://www.loops.house/agents-open-for-business).
 
 ## Source and operation reference

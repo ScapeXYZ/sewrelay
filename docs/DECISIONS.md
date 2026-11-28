@@ -20,6 +20,32 @@
 - No real pilot business or supplier has been secured.
 - The first pilot industry will depend on genuine user availability. Tailoring remains an initial candidate.
 
+## Step 4 rules verification (November 28, 2026)
+
+- A tagged Textile FX conversion in a listed corridor on Celo mainnet within the product flow and local stablecoins reaching an independent recipient satisfy the conversion and payout requirements. Bank redemption is not explicitly required. ERC-8004 and other event requirements still apply.
+- The wallet entered in Loops must be the wallet from which the ERC-8004 identity is registered. Claude withdraws the earlier dedicated builder-controlled registry wallet default. The actual agent wallet and its relationship to the Altana owner and session signer remain unresolved.
+- Independent users are outside the team and their wallets must not be funded by the team or main funder.
+- Loops documents wallet-only Textile tagging on the returned swap calldata. Altana nested attribution and organizer credit remain unresolved. x402 seller tagging is outside scope.
+- Draft submission and repository association remain unverified. Phase 7B remains **LOCKED**.
+
+[Official Loops event rules and FAQ](https://www.loops.house/agents-open-for-business)
+
+## Pilot and timeline
+
+Claude widened the pilot to any genuine independent small production or procurement job. The final user-validation gate is **November 29, 2026 at noon WAT**. Steps 8 and 9 remain **OPEN**.
+
+| Official event milestone | Time |
+| --- | --- |
+| Build opens and kickoff | November 20, 14:00 GMT |
+| Self livestream and AskBots round 1 | November 24, livestream at 14:00 GMT |
+| Altana livestream | November 25, 14:00 GMT |
+| Stablecoin Corridors livestream | December 1, 14:00 GMT |
+| AskBots round 2 | December 4 |
+| Submissions close | December 7, 09:00 GMT / 10:00 WAT |
+| Winners announcement | December 11 |
+
+The internal submission target is **December 6**. The user proposes **80% MVP readiness before December 4** as an internal target. It is not an organizer requirement and does not override approval gates. [Official event timeline](https://www.loops.house/agents-open-for-business)
+
 ## Phase 7A supplier validation
 
 - **Step 8 — OPEN.** Independent business owner and supplier commitments are unverified. Independent supplier consent is **PENDING**.

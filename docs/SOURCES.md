@@ -66,6 +66,14 @@ The review date records when each URL was checked. A reviewed landing page suppo
 | https://app.faucetdrops.io/faucet/celo-agentic-hackathons-usdt-c654 | 2026-11-27 | USD₮ campaign | Official event link resolved to a named campaign loading shell. No remaining balance or verified contract mapping was available in the reviewed public response. |
 | https://www.faucetdrops.io/terms | 2026-11-27 | Terms updated 2025-08-15 | Describes permitted use, supported wallet/network requirements for wallet use, user responsibility and prohibitions on abuse. The campaign-linked app terms URL did not load in the source reader. No faucet was redeemed. |
 
+## Step 4 verification
+
+| URL | Review date (UTC) | Supported claim | Limitation |
+| --- | --- | --- | --- |
+| https://www.loops.house/agents-open-for-business | 2026-11-28 | Textile lists a tagged conversion in a supported Celo mainnet corridor and payout to an outside-team recipient in local stablecoins. Bank redemption is not explicit. Independent wallets cannot receive team or main-funder funding. | Supplier usability remains an internal gate. |
+| https://www.loops.house/agents-open-for-business | 2026-11-28 | Entrants must register ERC-8004 from the agent wallet entered in Loops. The FAQ documents wallet-only Textile tagging on swap calldata. | The actual wallet, Altana nested attribution, organizer credit, draft submission and repository association remain unverified. x402 seller tagging is outside scope. |
+| https://www.loops.house/agents-open-for-business | 2026-11-28 | AskBots reviews are November 24 and December 4. Submissions close December 7 at 09:00 GMT. Winners are announced December 11. | The [internal milestones](DECISIONS.md#pilot-and-timeline) are project targets. |
+
 ## Fetch history
 
 - The first Loops fetch timed out during scaffold initialization on 2026-11-27. A later review that day retrieved the page. The fetch failures for Agent Vault, Celo x402 and buy remain recorded above.

@@ -4,7 +4,7 @@
 
 ## Recruit and qualify
 
-Seek one independent made-to-order business owner and one independent supplier or production worker for an upcoming confirmed customer order. Potential makers include fashion, printing, footwear, leather or another approved trade. Ask the owner to identify the work or materials needed, due date, expected budget and what delivery they can verify. Use a genuine business need and retain a redacted reference to the owner’s existing order. Confirm each participant’s role, relationship to the team and source of funds privately. Mark missing independence evidence as unverified.
+Seek one independent small business owner and one independent supplier or worker for a genuine upcoming production or procurement job. The final user-validation gate is November 29, 2026 at noon WAT. Ask the owner to identify the work or materials needed, due date, expected budget and what delivery they can verify. Use a genuine business need and retain a redacted reference to the owner’s existing order. Confirm each participant’s role, relationship to the team and source of funds privately. Mark missing independence evidence as unverified.
 
 Classify the funding as independently sourced, team-funded engineering, faucet-funded engineering or unverified. Keep engineering and pilot wallets, accounting and evidence distinct. Document any main-funder or team relationship. Team and faucet funds carry zero independent-user traction credit. Never encourage, pay, subsidize or fund suppliers to manufacture traction. A later approved payment for a genuine job must come from the independently funded business flow.
 

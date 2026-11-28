@@ -1,6 +1,6 @@
 # SewRelay product proposal
 
-SewRelay is the provisional name of a **human-approved made-to-order production operations agent**. Keep the name provisional through Phase 7C review. The first pilot could involve fashion, printing, footwear, leather or another approved maker doing a genuine job. This document describes intended behavior.
+SewRelay is the provisional name of a **human-approved made-to-order production operations agent**. Keep the name provisional through Phase 7C review. The first pilot may be any genuine independent small production or procurement job. Fashion, printing, footwear and leather remain examples. This document describes intended behavior.
 
 ## Target user and problem
 
