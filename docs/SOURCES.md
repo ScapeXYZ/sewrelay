@@ -84,6 +84,14 @@ The review date records when each URL was checked. A reviewed landing page suppo
 | https://nextjs.org/docs/app/guides/data-security | 2026-11-28 | Next.js 16.4.6 | Server Actions are server endpoints and require their own authentication and authorization. |
 | https://nextjs.org/docs/app/api-reference/config/next-config-js/serverActions | 2026-11-28 | Next.js 16.4.6 | The framework compares the request Origin against the server host when Origin is present. SewRelay retains the default allowlist and tests the mismatch against a local production build. |
 
+## Phase 8A.1c implementation references
+
+| URL | Review date (UTC) | Version | Supported claim and limitation |
+| --- | --- | --- | --- |
+| https://nextjs.org/docs/app/guides/data-security | 2026-11-28 | Next.js 16.4.6 | Server Action endpoints require server-side authorization and input validation. The sourcing action uses the default Origin/Host policy. |
+| https://nextjs.org/docs/app/guides/authentication | 2026-11-28 | Next.js 16.4.6 | The server checks the authenticated session for scoped reads and mutations. |
+| https://www.postgresql.org/docs/16/tutorial-transactions.html | 2026-11-28 | PostgreSQL 16 | Workflow writes and their event commit together or roll back together. Local integration tests exercise this on PostgreSQL 16.16. |
+
 ## Fetch history
 
 - The first Loops fetch timed out during scaffold initialization on 2026-11-27. A later review that day retrieved the page. The fetch failures for Agent Vault, Celo x402 and buy remain recorded above.

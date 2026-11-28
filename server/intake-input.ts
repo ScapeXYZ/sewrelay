@@ -1,7 +1,7 @@
 import { parseOrder, parseSupplierQuote, decimals as parseDecimals } from "../src/schemas.ts";
 import { ValidationError, integer, money, reference } from "../src/validation.ts";
 
-function raw(form: FormData, field: string) {
+export function raw(form: FormData, field: string) {
   const values = form.getAll(field);
   if (values.length !== 1 || typeof values[0] !== "string") {
     throw new ValidationError(field, "enter one text value");
@@ -9,7 +9,7 @@ function raw(form: FormData, field: string) {
   return values[0];
 }
 
-function whole(value: string, field: string) {
+export function whole(value: string, field: string) {
   if (!/^(?:0|[1-9][0-9]{0,15})$/.test(value)) throw new ValidationError(field, "enter a whole number");
   return integer(0)(Number(value), field);
 }
@@ -24,14 +24,15 @@ export function atomicAmount(value: string, decimals: number, field = "Amount") 
   return money(digits.replace(/^0+(?=[0-9])/, ""), field);
 }
 
-export function displayAmount(value: string, decimals: number) {
+export function displayAmount(value: string, decimals: number): string {
   if (!decimals) return value;
+  if (value.startsWith("-")) return "-" + displayAmount(value.slice(1), decimals);
   const digits = value.padStart(decimals + 1, "0");
   const fraction = digits.slice(-decimals).replace(/0+$/, "");
   return digits.slice(0, -decimals) + (fraction ? "." + fraction : "");
 }
 
-function utcDate(value: string, field: string, dateOnly = false) {
+export function utcDate(value: string, field: string, dateOnly = false) {
   const format = dateOnly ? /^\d{4}-\d{2}-\d{2}$/ : /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
   if (!format.test(value) || value.startsWith("0000")) {
     throw new ValidationError(field, "enter a valid UTC date" + (dateOnly ? "" : " and time"));
@@ -48,7 +49,7 @@ export function isOrderId(value: string) {
   return uuidPattern.test(value);
 }
 
-function uuid(form: FormData, field: string) {
+export function uuid(form: FormData, field: string) {
   const value = raw(form, field);
   if (!isOrderId(value)) throw new ValidationError(field, "reload the form and try again");
   return value;

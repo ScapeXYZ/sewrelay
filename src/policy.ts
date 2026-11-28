@@ -1,7 +1,7 @@
-import { currency, decimals, parseOrder, parseSupplierQuote } from "./schemas.js";
+import { currency, decimals, parseOrder, parseSupplierQuote } from "./schemas.ts";
 import {
   integer, money, object, positiveMoney, reference, timestamp, ValidationError,
-} from "./validation.js";
+} from "./validation.ts";
 
 const basisPoints = 10_000n;
 const policyConfig = object({

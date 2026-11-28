@@ -72,6 +72,8 @@ export default async function OrderDetail({ params, searchParams }: {
       <span className="badge">{stateLabel(order.state)}</span>
     </div>
     {success && <p className="notice" role="status">{success}</p>}
+    {order.reference && order.state !== "intake" && <Link className="button-link"
+      href={`/orders/${order.id}/sourcing`}>Compare quotations and review sourcing</Link>}
     {editing && <section className="panel form-panel" aria-label="Order revision">
       <h2>Revise order</h2>
       <OrderForm requestKey={requestKey} context={{ ...context, requestKey }} specification={order.specification ?? []}

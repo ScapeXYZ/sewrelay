@@ -97,11 +97,15 @@ export async function reviseQuoteForSession(db: Database, token: unknown, form: 
 
 export async function readOrderForSession(db: Database, token: unknown, id: string) {
   const owner = await requireOwner(db, token);
+  return readOwnerOrder(db, owner.id, id);
+}
+
+export async function readOwnerOrder(db: Database, ownerId: string, id: string) {
   if (!isOrderId(id)) return null;
   const { rows: [order] } = await db.query<OrderDetail>(
     `SELECT id, reference, revision, state, state_version, specification, currency, decimals::integer, revenue,
       delivery_deadline, source_evidence, unresolved_fields FROM sewrelay.orders WHERE owner_id=$1 AND id=$2`,
-    [owner.id, id],
+    [ownerId, id],
   );
   if (!order) return null;
   const { rows: quoteHistory } = await db.query<QuoteDetail>(
@@ -113,12 +117,12 @@ export async function readOrderForSession(db: Database, token: unknown, id: stri
      JOIN sewrelay.quotations root ON (root.owner_id,root.id)=(q.owner_id,q.id)
      JOIN sewrelay.suppliers s ON (s.owner_id,s.id)=(q.owner_id,q.supplier_id)
      LEFT JOIN sewrelay.quotation_evidence e ON (e.owner_id,e.order_id,e.quotation_id,e.id)=(q.owner_id,q.order_id,q.id,q.evidence_id)
-     WHERE q.owner_id=$1 AND q.order_id=$2 AND root.reference IS NOT NULL ORDER BY root.reference,q.revision DESC`, [owner.id, id],
+     WHERE q.owner_id=$1 AND q.order_id=$2 AND root.reference IS NOT NULL ORDER BY root.reference,q.revision DESC`, [ownerId, id],
   );
   const { rows: orderHistory } = await db.query<Omit<OrderDetail, "state" | "state_version">>(
     `SELECT id,reference,revision,specification,currency,decimals::integer,revenue,delivery_deadline,source_evidence,
        unresolved_fields FROM sewrelay.order_revisions WHERE owner_id=$1 AND id=$2 AND revision<$3 ORDER BY revision DESC`,
-    [owner.id, id, order.revision],
+    [ownerId, id, order.revision],
   );
   const latest = new Map<string, QuoteDetail>();
   for (const quote of quoteHistory) if (!latest.has(quote.id)) latest.set(quote.id, quote);

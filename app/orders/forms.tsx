@@ -5,7 +5,7 @@ import { confirmIntakeAction, createOrderAction, recordQuoteAction, reviseOrderA
 
 type Values = Record<string, string>;
 
-function MutationForm({ action, button, children, capture }: {
+export function MutationForm({ action, button, children, capture }: {
   action: typeof createOrderAction; button: string; children: ReactNode; capture?: (data: FormData) => void;
 }) {
   const [result, submit, pending] = useActionState(action, { error: "" });
@@ -75,8 +75,8 @@ export function OrderForm({ requestKey, context, values = {}, specification = []
   </MutationForm>;
 }
 
-type Context = { orderId: string; revision: number; version: number; requestKey: string };
-function ContextFields({ orderId, revision, version, requestKey }: Context) {
+export type Context = { orderId: string; revision: number; version: number; requestKey: string };
+export function ContextFields({ orderId, revision, version, requestKey }: Context) {
   return <>
     <input type="hidden" name="Record ID" value={orderId} />
     <input type="hidden" name="Revision" value={revision} />

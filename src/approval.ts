@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { currency, decimals } from "./schemas.js";
-import { integer, list, money, object, positiveMoney, reference, timestamp, ValidationError } from "./validation.js";
+import { currency, decimals } from "./schemas.ts";
+import { integer, list, money, object, positiveMoney, reference, timestamp, ValidationError } from "./validation.ts";
 
 function address(value: unknown, path: string): string {
   if (typeof value !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(value)) {
