@@ -32,3 +32,7 @@ logs/
 evidence/
 private-evidence/
 private/
+
+# Local TypeScript dependencies and build output
+/node_modules/
+/dist/
