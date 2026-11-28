@@ -59,7 +59,7 @@ function unresolved(form: FormData) {
   return value ? value.split(/\r?\n/).map(line => line.trim()).filter(Boolean) : [];
 }
 
-export function readOrderForm(form: FormData) {
+export function readOrderForm(form: FormData, revision = 1) {
   const decimals = whole(raw(form, "Decimals"), "Decimals");
   const specs = form.getAll("Specification");
   const quantities = form.getAll("Quantity");
@@ -71,7 +71,7 @@ export function readOrderForm(form: FormData) {
     key: uuid(form, "Request key"),
     order: parseOrder({
       id: raw(form, "Order identifier").trim(),
-      revision: 1,
+      revision,
       specification: specs.map((item, index) => ({
         description: typeof item === "string" ? item.trim() : item,
         quantity: whole(typeof quantities[index] === "string" ? quantities[index] : "", "Quantity"),
@@ -96,11 +96,31 @@ export function readOrderContext(form: FormData) {
   };
 }
 
+export function readQuoteRevisionContext(form: FormData) {
+  return {
+    quoteId: uuid(form, "Quotation record ID"),
+    quoteRevision: integer(1, 2147483646)(whole(raw(form, "Quote revision"), "Quote revision"), "Quote revision"),
+  };
+}
+
+function readPaste(form: FormData) {
+  if (!form.has("Exact pasted quotation")) return raw(form, "Forwarded quotation");
+  const encoded = raw(form, "Exact pasted quotation");
+  let value: unknown;
+  try {
+    value = JSON.parse(encoded);
+  } catch {
+    throw new ValidationError("Forwarded quotation", "invalid pasted text");
+  }
+  if (typeof value !== "string") throw new ValidationError("Forwarded quotation", "invalid pasted text");
+  return value;
+}
+
 export function readQuoteForm(form: FormData) {
   const context = readOrderContext(form);
   const decimals = whole(raw(form, "Decimals"), "Decimals");
-  const sourceText = raw(form, "Forwarded quotation").trim();
-  if (sourceText.length > 8000 || sourceText.includes("\0")) {
+  const sourceText = readPaste(form);
+  if (sourceText.length > 8000 || sourceText.includes("\0") || /[\uD800-\uDFFF]/u.test(sourceText)) {
     throw new ValidationError("Forwarded quotation", "enter up to 8000 plain text characters");
   }
   if (raw(form, "Manual confirmation") !== "confirmed") {

@@ -2,27 +2,69 @@ import Link from "next/link";
 import { randomUUID } from "node:crypto";
 import { notFound } from "next/navigation";
 import { database } from "../../../server/db";
-import { readOrderForSession } from "../../../server/intake";
+import { readOrderForSession, type OrderDetail, type QuoteDetail } from "../../../server/intake";
 import { displayAmount } from "../../../server/intake-input";
-import { ConfirmIntakeForm } from "../forms";
+import { ConfirmIntakeForm, OrderForm } from "../forms";
 import { ownerSession, stateLabel, Workspace } from "../workspace";
 
 function utc(date: Date) {
   return date.toISOString().slice(0, 16).replace("T", " ") + " UTC";
 }
 
+function OrderTerms({ order }: { order: Omit<OrderDetail, "state" | "state_version"> }) {
+  return <>
+    {order.specification ? <ul>{order.specification.map((item, i) =>
+    <li key={i}><strong>{item.quantity} {item.unit}</strong> · {item.description}</li>)}</ul>
+    : <p>No intake specification is stored for this order.</p>}
+    <dl className="details">
+    <div><dt>Revenue</dt><dd>{displayAmount(order.revenue, order.decimals)} {order.currency} ({order.decimals} decimals)</dd></div>
+    <div><dt>Delivery deadline</dt><dd>{order.delivery_deadline ? utc(order.delivery_deadline) : "Unavailable"}</dd></div>
+    <div><dt>Evidence reference</dt><dd>{order.source_evidence ?? "Unavailable"}</dd></div>
+    <div><dt>Unresolved fields</dt><dd>{order.unresolved_fields ? order.unresolved_fields.join(", ") || "None" : "Unavailable"}</dd></div>
+    </dl>
+  </>;
+}
+
+function QuoteTerms({ quote }: { quote: QuoteDetail }) {
+  return <>
+    <dl className="details">
+      <div><dt>Recipient reference</dt><dd>{quote.recipient_reference}</dd></div>
+      <div><dt>Order revision</dt><dd>{quote.order_revision}</dd></div>
+      <div><dt>Materials</dt><dd>{displayAmount(quote.materials, quote.decimals)} {quote.currency}</dd></div>
+      <div><dt>Labor</dt><dd>{displayAmount(quote.labor, quote.decimals)} {quote.currency}</dd></div>
+      <div><dt>Precision</dt><dd>{quote.decimals} decimals</dd></div>
+      <div><dt>Availability</dt><dd>{stateLabel(quote.availability)}</dd></div>
+      <div><dt>Delivery deadline</dt><dd>{utc(quote.delivery_deadline)}</dd></div>
+      <div><dt>Source date</dt><dd>{quote.source_date}</dd></div>
+      <div><dt>Valid from</dt><dd>{utc(quote.valid_from)}</dd></div>
+      <div><dt>Expiry</dt><dd>{utc(quote.expires_at)}</dd></div>
+      <div><dt>Evidence reference</dt><dd>{quote.source_evidence}</dd></div>
+      <div><dt>Unresolved fields</dt><dd>{quote.unresolved_fields.join(", ") || "None"}</dd></div>
+    </dl>
+    {quote.source_text !== null && <details><summary>View forwarded source text</summary>
+      <p>SHA-256 <code>{quote.sha256}</code></p>
+      <p>Captured {quote.captured_at ? utc(quote.captured_at) : "at an unknown time (historical record)"}</p>
+      <pre>{quote.source_text}</pre>
+    </details>}
+  </>;
+}
+
 export default async function OrderDetail({ params, searchParams }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ saved?: string }>;
+  searchParams: Promise<{ saved?: string; edit?: string }>;
 }) {
   const token = await ownerSession();
   const record = await readOrderForSession(database(), token, (await params).id);
   if (!record) notFound();
   const { order, quotes } = record;
   const context = { orderId: order.id, revision: order.revision, version: order.state_version };
-  const saved = (await searchParams).saved;
+  const { saved, edit } = await searchParams;
+  const canEdit = !!order.reference && !!order.specification && ["intake", "sourcing"].includes(order.state);
+  const editing = canEdit && edit === "order";
+  const requestKey = randomUUID();
   const success = saved === "order" ? "Order saved." : saved === "intake" && order.state === "sourcing"
-    ? "Intake confirmed. The order is in Sourcing." : saved === "quote" && quotes.length ? "Manual quotation saved." : null;
+    ? "Intake confirmed. The order is in Sourcing." : saved === "quote" && quotes.length ? "Manual quotation saved."
+    : saved === "order-revision" ? "Order revision saved." : saved === "quote-revision" ? "Quotation revision saved." : null;
   return <Workspace>
     <Link href="/">← Orders</Link>
     <div className="page-heading">
@@ -30,40 +72,39 @@ export default async function OrderDetail({ params, searchParams }: {
       <span className="badge">{stateLabel(order.state)}</span>
     </div>
     {success && <p className="notice" role="status">{success}</p>}
+    {editing && <section className="panel form-panel" aria-label="Order revision">
+      <h2>Revise order</h2>
+      <OrderForm requestKey={requestKey} context={{ ...context, requestKey }} specification={order.specification ?? []}
+        values={{ "Order identifier": order.reference!, Currency: order.currency, Decimals: String(order.decimals),
+          Revenue: displayAmount(order.revenue, order.decimals), "Delivery deadline": order.delivery_deadline!.toISOString().slice(0, 16),
+          "Evidence reference": order.source_evidence!, "Unresolved fields": order.unresolved_fields!.join("\n") }} />
+    </section>}
     <section className="panel form-panel" aria-label="Order detail">
       <h2>Order specification</h2>
-      {order.specification ? <ul>{order.specification.map((item, i) =>
-        <li key={i}><strong>{item.quantity} {item.unit}</strong> · {item.description}</li>)}</ul>
-        : <p>No intake specification is stored for this order.</p>}
-      <dl className="details">
-        <div><dt>Revenue</dt><dd>{displayAmount(order.revenue, order.decimals)} {order.currency} ({order.decimals} decimals)</dd></div>
-        <div><dt>Delivery deadline</dt><dd>{order.delivery_deadline ? utc(order.delivery_deadline) : "Unavailable"}</dd></div>
-        <div><dt>Evidence reference</dt><dd>{order.source_evidence ?? "Unavailable"}</dd></div>
-        <div><dt>Unresolved fields</dt><dd>{order.unresolved_fields ? order.unresolved_fields.join(", ") || "None" : "Unavailable"}</dd></div>
-      </dl>
+      <OrderTerms order={order} />
       {order.state === "intake" && order.reference && (order.unresolved_fields?.length
-        ? <p>Resolve the listed fields before confirming intake. Draft editing is unavailable in this increment.</p>
+        ? <p>Resolve the listed fields in a new revision before confirming intake.</p>
         : <ConfirmIntakeForm {...context} requestKey={randomUUID()} />)}
+      {canEdit && !editing && <Link className="primary button-link" href={`/orders/${order.id}?edit=order`}>Revise order</Link>}
+      {record.orderHistory.length > 0 && <details><summary>Previous order revisions</summary>
+        {record.orderHistory.map(item => <section key={item.revision}>
+          <h3>Revision {item.revision}</h3><OrderTerms order={item} />
+        </section>)}
+      </details>}
     </section>
     <section className="panel form-panel" aria-label="Supplier quotations">
       <h2>Supplier quotations</h2>
       {quotes.length ? <ul className="quote-list">{quotes.map(quote => <li key={quote.id}>
-        <h3>{quote.reference} · {quote.supplier_reference}</h3>
-        <dl className="details">
-          <div><dt>Recipient reference</dt><dd>{quote.recipient_reference}</dd></div>
-          <div><dt>Order revision</dt><dd>{quote.order_revision}</dd></div>
-          <div><dt>Materials</dt><dd>{displayAmount(quote.materials, quote.decimals)} {quote.currency}</dd></div>
-          <div><dt>Labor</dt><dd>{displayAmount(quote.labor, quote.decimals)} {quote.currency}</dd></div>
-          <div><dt>Precision</dt><dd>{quote.decimals} decimals</dd></div>
-          <div><dt>Availability</dt><dd>{stateLabel(quote.availability)}</dd></div>
-          <div><dt>Delivery deadline</dt><dd>{utc(quote.delivery_deadline)}</dd></div>
-          <div><dt>Source date</dt><dd>{quote.source_date}</dd></div>
-          <div><dt>Valid from</dt><dd>{utc(quote.valid_from)}</dd></div>
-          <div><dt>Expiry</dt><dd>{utc(quote.expires_at)}</dd></div>
-          <div><dt>Evidence reference</dt><dd>{quote.source_evidence}</dd></div>
-          <div><dt>Unresolved fields</dt><dd>{quote.unresolved_fields.join(", ") || "None"}</dd></div>
-        </dl>
-        {quote.source_text && <details><summary>View forwarded source text</summary><pre>{quote.source_text}</pre></details>}
+        <h3>{quote.reference} · {quote.supplier_reference} · Revision {quote.revision}</h3>
+        {quote.order_revision !== order.revision && <p>This quotation applies to an earlier order revision.</p>}
+        <QuoteTerms quote={quote} />
+        {record.quoteHistory.some(item => item.id === quote.id) && <details><summary>Previous quotation revisions</summary>
+          {record.quoteHistory.filter(item => item.id === quote.id).map(item => <section key={item.revision}>
+            <h4>Revision {item.revision} · {item.supplier_reference}</h4><QuoteTerms quote={item} />
+          </section>)}
+        </details>}
+        {order.state === "sourcing" && <Link className="button-link"
+          href={`/orders/${order.id}/quotation?edit=${quote.id}`}>Revise quotation</Link>}
       </li>)}</ul> : <p>No supplier quotations yet.</p>}
       {order.state === "intake" && <p>Confirm intake to record supplier quotations.</p>}
       {order.state === "sourcing" && order.reference && <Link className="primary button-link"

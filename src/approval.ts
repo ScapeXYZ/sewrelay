@@ -12,7 +12,7 @@ function address(value: unknown, path: string): string {
 const asset = object({ reference, address, decimals, currency });
 const approvalConfig = object({ chainId: integer(1), assets: list(asset, 1) });
 
-const approvalInput = object({
+const approvalFields = {
   orderId: reference,
   orderRevision: integer(1),
   supplierQuoteId: reference,
@@ -31,10 +31,19 @@ const approvalInput = object({
     targetReference: reference,
     quoteExpiresAt: timestamp,
   }),
-});
+};
+const approvalInput = object(approvalFields);
+const revisionApprovalInput = object({ ...approvalFields, supplierQuoteRevision: integer(1) });
 
 export function buildApprovalDigest(input: unknown, configuration: unknown) {
-  const fields = approvalInput(input, "approval");
+  return digestApproval(approvalInput(input, "approval"), configuration);
+}
+
+export function buildRevisionApprovalDigest(input: unknown, configuration: unknown) {
+  return digestApproval(revisionApprovalInput(input, "approval"), configuration);
+}
+
+function digestApproval(fields: ReturnType<typeof approvalInput> & { supplierQuoteRevision?: number }, configuration: unknown) {
   const config = approvalConfig(configuration, "approvalConfiguration");
   const constraints = fields.executionConstraints;
   if (fields.expiresAt > constraints.quoteExpiresAt) {
@@ -54,12 +63,14 @@ export function buildApprovalDigest(input: unknown, configuration: unknown) {
     throw new ValidationError("approval", "payment or fee asset does not match configuration");
   }
 
-  const version = "sewrelay:supplier-payment-approval:v2";
+  const revision = fields.supplierQuoteRevision;
+  const version = revision === undefined ? "sewrelay:supplier-payment-approval:v2" : "sewrelay:supplier-payment-approval:v3";
   const canonical = JSON.stringify([
     version,
     fields.orderId,
     fields.orderRevision,
     fields.supplierQuoteId,
+    ...(revision === undefined ? [] : [revision]),
     fields.recipient,
     config.chainId,
     [paymentAsset.reference, paymentAsset.address, paymentAsset.decimals, paymentAsset.currency],

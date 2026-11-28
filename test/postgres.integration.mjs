@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { createServer } from "node:net";
+import { setTimeout as pause } from "node:timers/promises";
 import { before, after, test } from "node:test";
 import { Pool } from "pg";
 import { hashPassword, sessionHash } from "../server/credentials.ts";
 import { authenticate, currentOwner, listOrders, logout, transitionForSession } from "../server/foundation.ts";
-import { confirmIntakeForSession, createOrderForSession, readOrderForSession, recordQuoteForSession } from "../server/intake.ts";
+import { confirmIntakeForSession, createOrderForSession, readOrderForSession, recordQuoteForSession,
+  reviseOrderForSession, reviseQuoteForSession } from "../server/intake.ts";
 import { contextForm, orderForm, quoteForm } from "./intake-fixtures.mjs";
 
 const adminUrl = process.env.SEWRELAY_TEST_ADMIN_URL;
@@ -347,6 +352,253 @@ test("synthetic concurrent order and quote replays save one record per request",
   quote.set("Materials", "88");
   await assert.rejects(recordQuoteForSession(app, token, quote), { code: "23505" });
   assert.equal((await readOrderForSession(app, token, id)).quotes.length, 1);
+});
+
+test("synthetic evidence preserves original Unicode, whitespace and inert markup under immutable ownership", async () => {
+  const id = await sourceForTest();
+  const form = quoteForm(id);
+  const exact = "  \tCafe\u0301 🧵\r\n<b>synthetic</b>\n  ";
+  form.set("Exact pasted quotation", JSON.stringify(exact));
+  const { quoteId } = await recordQuoteForSession(app, token, form);
+  const { quotes: [quote] } = await readOrderForSession(app, token, id);
+  assert.equal(quote.source_text, exact);
+  assert.equal(quote.sha256, createHash("sha256").update(Buffer.from(exact, "utf8")).digest("hex"));
+  assert.ok(quote.captured_at instanceof Date);
+  const { rows: [evidence] } = await app.query(
+    "SELECT *,source_date::text AS recorded_source_date FROM sewrelay.quotation_evidence WHERE id=$1", [quote.evidence_id]);
+  assert.equal(evidence.raw_text, exact);
+  assert.equal(evidence.owner_id, owners[0]);
+  assert.equal(evidence.order_id, id);
+  assert.equal(evidence.quotation_id, quoteId);
+  assert.equal(evidence.recorded_source_date, "2026-11-28");
+  assert.equal(await readOrderForSession(app, otherToken, id), null);
+
+  for (const [pool, code] of [[app, "42501"], [admin, "55000"]]) {
+    for (const sql of ["UPDATE sewrelay.quotation_evidence SET raw_text=raw_text WHERE false",
+      "DELETE FROM sewrelay.quotation_evidence WHERE false", "TRUNCATE sewrelay.quotation_evidence"]) {
+      await assert.rejects(pool.query(sql), error => error.code === code ||
+        (pool === admin && sql.startsWith("TRUNCATE") && error.code === "0A000"));
+    }
+  }
+});
+
+function orderEdit(initial, id, revision = 1, version = 0) {
+  const form = orderForm();
+  form.set("Order identifier", initial.get("Order identifier"));
+  form.set("Record ID", id);
+  form.set("Revision", String(revision));
+  form.set("State version", String(version));
+  return form;
+}
+
+function quoteEdit(original, id, quoteId, orderRevision = 1, quoteRevision = 1) {
+  const form = quoteForm(id);
+  for (const name of ["Quotation identifier", "Supplier reference"]) form.set(name, original.get(name));
+  form.set("Revision", String(orderRevision));
+  form.set("Quotation record ID", quoteId);
+  form.set("Quote revision", String(quoteRevision));
+  return form;
+}
+
+test("synthetic order revisions resolve intake and preserve history while stale or concurrent edits fail", async () => {
+  const initial = orderForm();
+  initial.set("Unresolved fields", "synthetic-color");
+  const id = await createOrderForSession(app, token, initial);
+  const revisions = [orderEdit(initial, id), orderEdit(initial, id)];
+  revisions[0].set("Revenue", "80");
+  revisions[1].set("Revenue", "100");
+  await assert.rejects(reviseOrderForSession(app, undefined, revisions[0]), /unauthorized/);
+  await assert.rejects(reviseOrderForSession(app, otherToken, revisions[0]), { code: "P0002" });
+  const results = await Promise.allSettled(revisions.map(form => reviseOrderForSession(app, token, form)));
+  assert.deepEqual(results.map(result => result.status).sort(), ["fulfilled", "rejected"]);
+  assert.equal(results.find(result => result.status === "rejected").reason.code, "40001");
+  const winner = results.findIndex(result => result.status === "fulfilled");
+  assert.equal(await reviseOrderForSession(app, token, revisions[winner]), id);
+  assert.equal(await createOrderForSession(app, token, initial), id);
+  const { order, orderHistory } = await readOrderForSession(app, token, id);
+  assert.equal(order.revision, 2);
+  assert.deepEqual(order.unresolved_fields, []);
+  assert.equal(orderHistory.length, 1);
+  assert.equal(orderHistory[0].revenue, "120000001");
+  assert.deepEqual(orderHistory[0].unresolved_fields, ["synthetic-color"]);
+  const confirm = contextForm(id);
+  await assert.rejects(confirmIntakeForSession(app, token, confirm), { code: "40001" });
+  confirm.set("Revision", "2");
+  await confirmIntakeForSession(app, token, confirm);
+  assert.equal((await readOrderForSession(app, token, id)).order.state, "sourcing");
+  await assert.rejects(app.query("UPDATE sewrelay.orders SET revision=8 WHERE owner_id=$1 AND id=$2", [owners[0],id]), { code:"42501" });
+});
+
+test("synthetic quote revisions preserve original evidence and reject stale and cross-owner writes", async () => {
+  const id = await sourceForTest();
+  const initial = quoteForm(id);
+  initial.set("Forwarded quotation", "  synthetic original ✂  ");
+  const { quoteId } = await recordQuoteForSession(app, token, initial);
+  const first = (await readOrderForSession(app, token, id)).quotes[0];
+  const edits = [quoteEdit(initial,id,quoteId), quoteEdit(initial,id,quoteId)];
+  edits[0].set("Materials", "60");
+  edits[1].set("Materials", "70");
+  await assert.rejects(reviseQuoteForSession(app, undefined, edits[0]), /unauthorized/);
+  await assert.rejects(reviseQuoteForSession(app, otherToken, edits[0]), { code: "P0002" });
+  const otherForm = orderForm();
+  const otherOrder = await createOrderForSession(app, otherToken, otherForm);
+  await confirmIntakeForSession(app, otherToken, contextForm(otherOrder));
+  const foreign = quoteEdit(initial,otherOrder,quoteId);
+  await assert.rejects(reviseQuoteForSession(app, otherToken, foreign), { code: "P0002" });
+  const results = await Promise.allSettled(edits.map(form => reviseQuoteForSession(app, token, form)));
+  assert.deepEqual(results.map(result => result.status).sort(), ["fulfilled", "rejected"]);
+  assert.equal(results.find(result => result.status === "rejected").reason.code, "40001");
+  const current = (await readOrderForSession(app, token, id)).quotes[0];
+  assert.equal(current.revision, 2);
+  assert.equal(current.evidence_id, first.evidence_id);
+  const replacement = quoteEdit(initial, id, quoteId, 1, 2);
+  replacement.set("Forwarded quotation", "\tnew synthetic evidence\r\n");
+  await reviseQuoteForSession(app, token, replacement);
+  const { quotes: [latest], quoteHistory } = await readOrderForSession(app, token, id);
+  assert.equal(latest.revision, 3);
+  assert.notEqual(latest.evidence_id, first.evidence_id);
+  assert.deepEqual(quoteHistory, [current, first]);
+  assert.equal(latest.source_text, "\tnew synthetic evidence\r\n");
+
+  const foreignQuote = await recordQuoteForSession(app, otherToken, quoteForm(otherOrder));
+  await assert.rejects(admin.query(
+    "INSERT INTO sewrelay.quote_revisions(owner_id,id,order_id,revision,order_revision,supplier_id,currency,decimals,materials,labor,valid_from,expires_at,source_date,evidence_id) SELECT owner_id,id,order_id,2,order_revision,supplier_id,currency,decimals,materials,labor,valid_from,expires_at,source_date,$3 FROM sewrelay.quote_revisions WHERE owner_id=$1 AND id=$2",
+    [owners[1], foreignQuote.quoteId, first.evidence_id]), { code: "23503" });
+});
+
+test("restricted and schema-owner roles cannot mutate synthetic historical revisions", async () => {
+  for (const table of ["order_revisions", "quote_revisions"]) {
+    for (const [pool, code] of [[app, "42501"], [admin, "55000"]]) {
+      for (const sql of ["UPDATE sewrelay." + table + " SET revision=revision WHERE false",
+        "DELETE FROM sewrelay." + table + " WHERE false", "TRUNCATE sewrelay." + table]) {
+        await assert.rejects(pool.query(sql), error => error.code === code ||
+          (pool === admin && sql.startsWith("TRUNCATE") && error.code === "0A000"));
+      }
+    }
+  }
+});
+
+test("synthetic approval revision gate rejects old quote and order revisions while retaining approvals", async () => {
+  const initial = orderForm();
+  const id = await createOrderForSession(app, token, initial);
+  await confirmIntakeForSession(app, token, contextForm(id));
+  const quote = quoteForm(id);
+  const { quoteId } = await recordQuoteForSession(app, token, quote);
+  const expiry = new Date(quote.get("Expiry") + ":00Z");
+  const asset = "0x" + "2".repeat(40);
+  const approve = async (revision, orderRevision = 1) => (await admin.query(
+    "INSERT INTO sewrelay.approvals(owner_id,order_id,order_revision,quotation_id,quote_revision,policy_version,nonce,idempotency_key,digest,chain_id,recipient,payment_asset,fee_asset,currency,decimals,approved_amount,fee_currency,fee_decimals,maximum_fee,quote_expires_at,expires_at) VALUES ($1,$2,$3,$4,$5,'synthetic',$6,$7,repeat('a',64),1,$8,$8,$8,'USD',18,1,'USD',18,0,$9,$9) RETURNING id",
+    [owners[0],id,orderRevision,quoteId,revision,key(),key(),asset,expiry])).rows[0].id;
+  const current = async id => (await app.query(
+    "SELECT id FROM sewrelay.current_revision_approvals WHERE owner_id=$1 AND id=$2", [owners[0],id])).rowCount;
+  await assert.rejects(approve(2), { code: "23503" });
+  const first = await approve(1);
+  assert.equal(await current(first), 1);
+  const revisedQuote = quoteEdit(quote,id,quoteId);
+  revisedQuote.set("Materials", "25");
+  await reviseQuoteForSession(app, token, revisedQuote);
+  assert.equal(await current(first), 0);
+  const second = await approve(2);
+  assert.equal(await current(second), 1);
+  const revisedOrder = orderEdit(initial,id,1,1);
+  revisedOrder.set("Revenue", "121");
+  await reviseOrderForSession(app, token, revisedOrder);
+  assert.equal(await current(second), 0);
+  assert.equal((await app.query("SELECT id FROM sewrelay.approvals WHERE owner_id=$1 AND id=ANY($2)", [owners[0],[first,second]])).rowCount, 2);
+  await assert.rejects(transitionForSession(app, token, { orderId:id, expectedVersion:1, target:"settlement_pending",idempotencyKey:key() }), /financial states disabled/);
+});
+
+function renderedAction(html, data, label) {
+  const form = [...html.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/g)].find(([form]) => form.includes(label))?.[0];
+  assert.ok(form, "rendered form " + label);
+  for (const input of form.matchAll(/<input\b[^>]*>/g)) {
+    const tag = input[0];
+    const name = /\bname="(\$ACTION_[^"]+)"/.exec(tag)?.[1];
+    const value = /\bvalue="([^"]*)"/.exec(tag)?.[1] ?? "";
+    if (name) data.set(name, value.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, "&"));
+  }
+  assert.ok([...data.keys()].some(name => name.startsWith("$ACTION_")));
+  return data;
+}
+
+test("production HTTP rejects cross-origin and anonymous mutations and isolates revision pages", async () => {
+  const socket = createServer();
+  await new Promise(resolve => socket.listen(0, "127.0.0.1", resolve));
+  const port = socket.address().port;
+  await new Promise((resolve, reject) => socket.close(error => error ? reject(error) : resolve()));
+  const origin = "http://127.0.0.1:" + port;
+  const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)],
+    { env: { ...process.env, SEWRELAY_DATABASE_URL: appUrl, NEXT_TELEMETRY_DISABLED: "1", SEWRELAY_LOCAL_HTTP: "1" },
+      stdio: ["ignore", "ignore", "ignore"] });
+  try {
+    let loginHtml;
+    for (let i = 0; i < 100; i++) {
+      if (server.exitCode !== null) throw new Error("Production server exited; run npm run build before npm run test:db");
+      const response = await fetch(origin + "/login").catch(() => null);
+      if (response?.ok) {
+        loginHtml = await response.text();
+        break;
+      }
+      await pause(100);
+    }
+    assert.ok(loginHtml, "production login page available");
+    const login = renderedAction(loginHtml, new FormData(), "Sign in");
+    login.set("email", emails[0]);
+    login.set("password", password);
+    const loggedIn = await fetch(origin + "/login", { method: "POST", headers: { origin }, body: login, redirect: "manual" });
+    const setCookie = loggedIn.headers.getSetCookie().find(value => value.startsWith("sewrelay_session="));
+    assert.ok(setCookie, "login set a session cookie");
+    for (const attribute of [/;\s*Secure(?:;|$)/i, /;\s*HttpOnly(?:;|$)/i, /;\s*SameSite=Lax(?:;|$)/i, /;\s*Max-Age=86400(?:;|$)/i]) {
+      assert.ok(attribute.test(setCookie), "required cookie attribute " + attribute);
+    }
+    const cookie = setCookie.split(";")[0];
+    const orderPage = await fetch(origin + "/orders/new", { headers: { cookie }, redirect: "manual" });
+    assert.equal(orderPage.status, 200);
+    const html = await orderPage.text();
+    const malicious = renderedAction(html, orderForm(), "Create order");
+    const ref = malicious.get("Order identifier");
+    const post = (form, requestOrigin, session) => fetch(origin + "/orders/new", {
+      method: "POST", body: form, redirect: "manual", headers: { origin: requestOrigin, ...(session ? { cookie: session } : {}) },
+    });
+    const count = async () => (await app.query("SELECT id FROM sewrelay.orders WHERE owner_id=$1 AND reference=$2", [owners[0],ref])).rowCount;
+    const denied = await post(malicious, "https://synthetic-cross-origin.example.invalid", cookie);
+    assert.ok(denied.status >= 400, "framework rejected cross-origin action, got " + denied.status);
+    assert.equal(await count(), 0);
+    const anonymous = await post(malicious, origin);
+    assert.equal(anonymous.status, 303);
+    assert.equal(anonymous.headers.get("location"), "/login");
+    assert.equal(await count(), 0);
+    const permitted = await post(malicious, origin, cookie);
+    assert.equal(permitted.status, 303);
+    assert.equal(await count(), 1);
+
+    const id = await sourceForTest();
+    const { quoteId } = await recordQuoteForSession(app, token, quoteForm(id));
+    for (const [path, heading] of [
+      ["/orders/" + id + "?edit=order", "Revise order"],
+      ["/orders/" + id + "/quotation?edit=" + quoteId, "Revise quotation"],
+    ]) {
+      const allowed = await fetch(origin + path, { headers: { cookie } });
+      assert.equal(allowed.status, 200);
+      assert.ok((await allowed.text()).includes(heading));
+      const anonymousRead = await fetch(origin + path, { redirect: "manual" });
+      const anonymousBody = await anonymousRead.text();
+      assert.ok((anonymousRead.status === 307 && anonymousRead.headers.get("location") === "/login") ||
+        (anonymousRead.status === 200 && /NEXT_REDIRECT;replace;\/login;307/.test(anonymousBody)));
+      assert.ok(!anonymousBody.includes(heading));
+      const other = await fetch(origin + path, { headers: { cookie: "sewrelay_session=" + otherToken }, redirect: "manual" });
+      assert.ok([200, 404].includes(other.status));
+      const otherBody = await other.text();
+      assert.ok(other.status === 404 || /NEXT_HTTP_ERROR_FALLBACK;404|This page could not be found/.test(otherBody));
+      assert.ok(!otherBody.includes(heading));
+    }
+  } finally {
+    if (server.exitCode === null) {
+      const exited = once(server, "exit");
+      server.kill();
+      await exited;
+    }
+  }
 });
 
 test("synthetic concurrent confirmations preserve one version and one event", async () => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildApprovalDigest as digest, convertAtomic, evaluateSpending, parseOrder, parseSupplierQuote, ValidationError } from "../dist/index.js";
+import { buildApprovalDigest as digest, buildRevisionApprovalDigest, convertAtomic, evaluateSpending, parseOrder, parseSupplierQuote, ValidationError } from "../dist/index.js";
 
 // All names, amounts, dates, recipients and references in these fixtures are synthetic.
 const now = 1_800_000_000_000;
@@ -82,6 +82,16 @@ const config = {
   ],
 };
 const buildApprovalDigest = (input, configuration = config) => digest(input, configuration);
+
+test("synthetic v3 approval digest binds both revisions without reinterpreting v2", () => {
+  const revision = { ...approval, supplierQuoteRevision: 1 };
+  const original = buildRevisionApprovalDigest(revision, config);
+  assert.match(original.payload.version, /:v3$/);
+  assert.notEqual(original.digest, buildApprovalDigest(approval).digest);
+  assert.notEqual(original.digest, buildRevisionApprovalDigest({ ...revision, supplierQuoteRevision: 2 }, config).digest);
+  assert.notEqual(original.digest, buildRevisionApprovalDigest({ ...revision, orderRevision: 2 }, config).digest);
+  assert.throws(() => buildRevisionApprovalDigest(approval, config), ValidationError);
+});
 
 function reason(input, expected) {
   const result = evaluateSpending(input);

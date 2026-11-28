@@ -81,6 +81,8 @@ The review date records when each URL was checked. A reviewed landing page suppo
 | https://nextjs.org/docs/app/guides/forms | 2026-11-28 | Next.js 16.4.6 | Server Actions receive form data. The server validates input, authenticates and authorizes each mutation, and returns validation feedback to the form. |
 | https://nextjs.org/docs/app/guides/authentication | 2026-11-28 | Next.js 16.4.6 | Server-side session and data access checks protect reads and mutations. The existing local session implementation remains the project-specific trust boundary. |
 | https://www.postgresql.org/docs/16/tutorial-transactions.html | 2026-11-28 | PostgreSQL 16 | Related database writes commit or roll back together. Integration tests on 16.16 verify intake state and event atomicity, and supplier rollback on rejected quotation insert. |
+| https://nextjs.org/docs/app/guides/data-security | 2026-11-28 | Next.js 16.4.6 | Server Actions are server endpoints and require their own authentication and authorization. |
+| https://nextjs.org/docs/app/api-reference/config/next-config-js/serverActions | 2026-11-28 | Next.js 16.4.6 | The framework compares the request Origin against the server host when Origin is present. SewRelay retains the default allowlist and tests the mismatch against a local production build. |
 
 ## Fetch history
 

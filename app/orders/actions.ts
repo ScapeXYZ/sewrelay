@@ -3,7 +3,8 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { database } from "../../server/db";
-import { confirmIntakeForSession, createOrderForSession, recordQuoteForSession } from "../../server/intake";
+import { confirmIntakeForSession, createOrderForSession, recordQuoteForSession,
+  reviseOrderForSession, reviseQuoteForSession } from "../../server/intake";
 import { ValidationError } from "../../src/validation";
 
 type State = { error: string };
@@ -56,4 +57,24 @@ export async function recordQuoteAction(_: State, form: FormData): Promise<State
     return formError(error);
   }
   redirect(`/orders/${saved.orderId}?saved=quote`);
+}
+
+export async function reviseOrderAction(_: State, form: FormData): Promise<State> {
+  let id;
+  try {
+    id = await reviseOrderForSession(database(), await sessionToken(), form);
+  } catch (error) {
+    return formError(error);
+  }
+  redirect(`/orders/${id}?saved=order-revision`);
+}
+
+export async function reviseQuoteAction(_: State, form: FormData): Promise<State> {
+  let saved;
+  try {
+    saved = await reviseQuoteForSession(database(), await sessionToken(), form);
+  } catch (error) {
+    return formError(error);
+  }
+  redirect(`/orders/${saved.orderId}?saved=quote-revision`);
 }

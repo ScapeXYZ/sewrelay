@@ -10,7 +10,7 @@ export async function loginAction(form: FormData) {
   if (!token) redirect("/login?invalid=1");
   (await cookies()).set("sewrelay_session", token, {
     httpOnly: true,
-    secure: process.env.SEWRELAY_LOCAL_HTTP !== "1",
+    secure: true,
     sameSite: "lax",
     path: "/",
     maxAge: 86400,
