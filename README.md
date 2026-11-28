@@ -1,12 +1,12 @@
 # SewRelay
 
-## Local foundation
+## Local owner workspace
 
-Phase 8A.1a includes an owner sign-in and sign-out flow, server-managed sessions, an owner-scoped order list, a PostgreSQL 16 foundation and a tested order-transition service. The interface shows a real empty state when no local orders exist. Intake, quote comparison and approval screens are outside this increment. Financial execution is disabled in server and database code. Phase 7B, T00 and subsequent tests remain locked.
+Phase 8A.1b supports owner sign-in, an owner-scoped orders list, new order intake, persisted order details and explicit confirmation into Sourcing. Owners can manually record and review supplier quotations with a source reference and optional pasted text. The application stores exact atomic amounts and displays dates and times in UTC. Quote comparison, approval workflows, AI extraction and file uploads are outside this increment. Financial execution is disabled in server and database code. Phase 7B, T00 and subsequent tests remain locked.
 
-Use Node.js 24 and the committed npm lockfile. For an isolated local PostgreSQL 16 database, apply the two [SQL migrations](db/migrations/) in order as the database owner. Give the application a separate non-owner login that inherits `sewrelay_app`. Supply its local connection URL in `SEWRELAY_DATABASE_URL`. Provision a local owner with `npm run seed:owner` using a local migration connection in `SEWRELAY_SEED_DATABASE_URL` and privately supplied `SEWRELAY_OWNER_EMAIL` and `SEWRELAY_OWNER_PASSWORD`. The password is hashed with scrypt. Keep credentials out of Git and logs. Set `SEWRELAY_LOCAL_HTTP=1` only for loopback HTTP, then run `npm run dev`. Both dev and start scripts bind to loopback.
+Use Node.js 24 and the committed npm lockfile. For an isolated local PostgreSQL 16 database, apply the three [SQL migrations](db/migrations/) in order as the database owner. Give the application a separate non-owner login that inherits `sewrelay_app`. Supply its local connection URL in `SEWRELAY_DATABASE_URL`. Provision a local owner with `npm run seed:owner` using a local migration connection in `SEWRELAY_SEED_DATABASE_URL` and privately supplied `SEWRELAY_OWNER_EMAIL` and `SEWRELAY_OWNER_PASSWORD`. The password is hashed with scrypt. Keep credentials out of Git and logs. Set `SEWRELAY_LOCAL_HTTP=1` only for loopback HTTP, then run `npm run dev`. Both dev and start scripts bind to loopback.
 
-`npm test` runs offline tests. `npm run test:db` requires a freshly migrated disposable loopback database named `sewrelay_foundation`, with `SEWRELAY_TEST_ADMIN_URL` and `SEWRELAY_TEST_APP_URL` set for the schema owner and restricted login respectively. Tests add synthetic records to that database. See the [verification notes](docs/PHASE-8A-1A.md).
+`npm test` runs offline tests. `npm run test:db` requires a migrated disposable loopback database named `sewrelay_foundation`, with `SEWRELAY_TEST_ADMIN_URL` and `SEWRELAY_TEST_APP_URL` set for the schema owner and restricted login respectively. Tests add synthetic records to that database. See the [verification notes](docs/PHASE-8A-1B.md).
 
 SewRelay is the provisional name of a production operations agent in validation for [Agents Open for Business](https://www.loops.house/agents-open-for-business).
 

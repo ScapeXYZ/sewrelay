@@ -44,7 +44,7 @@ export async function logout(db: Database, token: unknown) {
   if (hash) await db.query("DELETE FROM sewrelay.sessions WHERE token_hash = $1", [hash]);
 }
 
-async function requireOwner(db: Database, token: unknown) {
+export async function requireOwner(db: Database, token: unknown) {
   const owner = await currentOwner(db, token);
   if (!owner) throw new Error("unauthorized");
   return owner;
@@ -52,8 +52,8 @@ async function requireOwner(db: Database, token: unknown) {
 
 export async function listOrders(db: Database, token: unknown) {
   const owner = await requireOwner(db, token);
-  const { rows } = await db.query<{id: string; state: string; state_version: number}>(
-    "SELECT id, state, state_version FROM sewrelay.orders WHERE owner_id = $1 ORDER BY id",
+  const { rows } = await db.query<{id: string; reference: string | null; revision: number; state: string; state_version: number}>(
+    "SELECT id, reference, revision, state, state_version FROM sewrelay.orders WHERE owner_id = $1 ORDER BY reference NULLS LAST, id",
     [owner.id],
   );
   return rows;

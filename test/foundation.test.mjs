@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { atomicAmount, displayAmount, readOrderForm, readQuoteForm } from "../server/intake-input.ts";
+import { orderForm, quoteForm } from "./intake-fixtures.mjs";
 import { test } from "node:test";
 import { hashPassword, verifyPassword } from "../server/credentials.ts";
 import { financialExecutionEnabled } from "../server/foundation.ts";
@@ -29,4 +31,54 @@ test("dependency guard denies prohibited direct, lockfile and installed transiti
   assert.throws(() => verifyDependencies({}, { packages: { "node_modules/bad": {
     version: "1.0.0", resolved: "https://example.invalid/package.tgz", integrity: "fixture",
   } } }, {}));
+});
+
+test("synthetic intake amounts convert exactly at zero, six and eighteen decimals", () => {
+  assert.equal(atomicAmount("120", 0), "120");
+  assert.equal(atomicAmount("9007199254740993.000001", 6), "9007199254740993000001");
+  assert.equal(atomicAmount("0.000000000000000001", 18), "1");
+  assert.equal(displayAmount("9007199254740993000001", 6), "9007199254740993.000001");
+  assert.equal(displayAmount("1", 18), "0.000000000000000001");
+  assert.equal(displayAmount("0", 18), "0");
+});
+
+test("synthetic amount parsing rejects overprecision, scientific notation and overflow", () => {
+  for (const value of ["1.0000001", "1e4", "-5", "1,000", "1\n", "9".repeat(78)]) {
+    assert.throws(() => atomicAmount(value, 6));
+  }
+});
+
+test("synthetic intake uses the core order schema and accepts multiple specification items", () => {
+  const form = orderForm();
+  form.append("Specification", "Synthetic packaging");
+  form.append("Quantity", "5");
+  form.append("Unit", "boxes");
+  const { order } = readOrderForm(form);
+  assert.equal(order.customerRevenue, "120000001");
+  assert.equal(order.revision, 1);
+  assert.deepEqual(order.specification[1], { description: "Synthetic packaging", quantity: 5, unit: "boxes" });
+});
+
+test("synthetic malformed intake fields are rejected by form and core validation", () => {
+  for (const [field, value] of [["Specification", ""], ["Quantity", "0"], ["Quantity", "9007199254740992"],
+    ["Revenue", "0"], ["Currency", "EUR"], ["Decimals", "256"], ["Delivery deadline", "2090-02-30T13:00"]]) {
+    const form = orderForm();
+    form.set(field, value);
+    assert.throws(() => readOrderForm(form));
+  }
+  const form = orderForm();
+  form.delete("Evidence reference");
+  assert.throws(() => readOrderForm(form), /Evidence reference/);
+  form.append("Order identifier", "duplicate");
+  assert.throws(() => readOrderForm(form), /Order identifier/);
+});
+
+test("synthetic quotes reject malformed dates, costs and absent manual confirmation", () => {
+  for (const [field, value] of [["Source date", "2026-02-30"], ["Source date", "2090-01-01"],
+    ["Expiry", "2026-11-28T12:00"], ["Delivery deadline", "2026-11-27T13:00"],
+    ["Materials", "0"], ["Labor", "-1"], ["Manual confirmation", ""], ["Recipient reference", "<script>"]]) {
+    const form = quoteForm();
+    form.set(field, value);
+    assert.throws(() => readQuoteForm(form));
+  }
 });

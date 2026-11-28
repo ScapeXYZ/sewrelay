@@ -74,6 +74,14 @@ The review date records when each URL was checked. A reviewed landing page suppo
 | https://www.loops.house/agents-open-for-business | 2026-11-28 | Entrants must register ERC-8004 from the agent wallet entered in Loops. The FAQ documents wallet-only Textile tagging on swap calldata. | The actual wallet, Altana nested attribution, organizer credit, draft submission and repository association remain unverified. x402 seller tagging is outside scope. |
 | https://www.loops.house/agents-open-for-business | 2026-11-28 | AskBots reviews are November 24 and December 4. Submissions close December 7 at 09:00 GMT. Winners are announced December 11. | The [internal milestones](DECISIONS.md#pilot-and-timeline) are project targets. |
 
+## Phase 8A.1b implementation references
+
+| URL | Review date (UTC) | Version | Supported claim and limitation |
+| --- | --- | --- | --- |
+| https://nextjs.org/docs/app/guides/forms | 2026-11-28 | Next.js 16.4.6 | Server Actions receive form data. The server validates input, authenticates and authorizes each mutation, and returns validation feedback to the form. |
+| https://nextjs.org/docs/app/guides/authentication | 2026-11-28 | Next.js 16.4.6 | Server-side session and data access checks protect reads and mutations. The existing local session implementation remains the project-specific trust boundary. |
+| https://www.postgresql.org/docs/16/tutorial-transactions.html | 2026-11-28 | PostgreSQL 16 | Related database writes commit or roll back together. Integration tests on 16.16 verify intake state and event atomicity, and supplier rollback on rejected quotation insert. |
+
 ## Fetch history
 
 - The first Loops fetch timed out during scaffold initialization on 2026-11-27. A later review that day retrieved the page. The fetch failures for Agent Vault, Celo x402 and buy remain recorded above.

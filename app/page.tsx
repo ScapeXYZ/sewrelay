@@ -1,31 +1,29 @@
-import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import Link from "next/link";
 import { database } from "../server/db";
-import { currentOwner, financialExecutionEnabled, listOrders } from "../server/foundation";
-import { logoutAction } from "./actions";
+import { financialExecutionEnabled, listOrders } from "../server/foundation";
+import { ownerSession, stateLabel, Workspace } from "./orders/workspace";
 
 export default async function Home() {
-  const token = (await cookies()).get("sewrelay_session")?.value;
-  if (!token || !await currentOwner(database(), token)) redirect("/login");
+  const token = await ownerSession();
   const orders = await listOrders(database(), token);
-  return <>
-    <header className="topbar"><div className="frame topbar-inner">
-      <span className="brand">SewRelay<span>.</span></span>
-      <form action={logoutAction}><button className="quiet" type="submit">Sign out</button></form>
-    </div></header>
-    <main className="frame workspace">
-      <p className="kicker">Local development · Owner workspace</p>
-      <h1>Orders</h1>
-      <p className="status">Financial execution {financialExecutionEnabled ? "enabled" : "disabled"}</p>
+  return <Workspace>
+      <div className="page-heading">
+        <div>
+          <p className="kicker">Local development · Owner workspace</p>
+          <h1>Orders</h1>
+          <p className="status">Financial execution {financialExecutionEnabled ? "enabled" : "disabled"}</p>
+        </div>
+        <Link className="primary button-link" href="/orders/new">New order</Link>
+      </div>
       <section className="panel" aria-label="Orders">
         {orders.length === 0 ? <>
           <div className="empty-mark" aria-hidden="true">≡</div>
           <h2>No orders yet</h2>
-          <p>Order intake is outside this foundation release.</p>
-        </> : <ul>{orders.map((order) => <li key={order.id}>
-          <span>{order.id}</span> <span>{order.state.replaceAll("_", " ")}</span>
+          <p>Create an order to record its requirements and start intake.</p>
+        </> : <ul className="records">{orders.map((order) => <li key={order.id}>
+          <Link href={"/orders/" + order.id}>{order.reference ?? order.id}</Link>
+          <span>Revision {order.revision} · {stateLabel(order.state)}</span>
         </li>)}</ul>}
       </section>
-    </main>
-  </>;
+  </Workspace>;
 }

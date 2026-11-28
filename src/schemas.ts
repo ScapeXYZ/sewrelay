@@ -1,7 +1,7 @@
 import {
   choice, description, integer, list, money, object, positiveMoney, reference,
   timestamp, ValidationError,
-} from "./validation.js";
+} from "./validation.ts";
 
 export const currency = choice(["USD", "NGN", "USDT", "CNGN"]);
 export const decimals = integer(0, 255);

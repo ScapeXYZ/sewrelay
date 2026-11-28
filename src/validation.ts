@@ -1,9 +1,14 @@
 import { types } from "node:util";
 
 export class ValidationError extends Error {
-  constructor(readonly path: string, readonly problem: string) {
+  readonly path: string;
+  readonly problem: string;
+
+  constructor(path: string, problem: string) {
     super(`${path}: ${problem}`);
     this.name = "ValidationError";
+    this.path = path;
+    this.problem = problem;
   }
 }
 
