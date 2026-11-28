@@ -174,3 +174,76 @@ test("synthetic fractional, special and cross-owner SQL data fail constraints", 
       VALUES ($1,$2,1,$3,'USD',6,1,0,now(),now()+interval '1 day')`, [owners[0], orders[1], supplier],
   ), { code: "23503" });
 });
+
+// Phase 8A.1a acceptance expectations, independent of the transition table and service.
+const allowedDestinations = {
+  intake: ["sourcing", "failed"],
+  sourcing: ["proposed_plan", "failed"],
+  proposed_plan: ["sourcing", "awaiting_approval", "failed"],
+  awaiting_approval: ["proposed_plan", "failed"],
+  settlement_pending: ["reconciliation", "failed"],
+  settlement_confirmed: ["supplier_acceptance", "reconciliation"],
+  supplier_acceptance: ["reconciliation"],
+  failed: ["reconciliation"],
+  reconciliation: ["failed"],
+};
+const workflowStates = Object.keys(allowedDestinations);
+const financialDestinations = new Set(["settlement_pending", "settlement_confirmed"]);
+
+for (const source of workflowStates) {
+  for (const target of workflowStates) {
+    const allowed = allowedDestinations[source].includes(target);
+    test(`synthetic PostgreSQL matrix: ${source} -> ${target} (${allowed ? "allowed" : "denied"})`, async () => {
+      const owner = owners[0];
+      const order = randomUUID();
+      const version = 7;
+      const requestKey = key();
+
+      // Seed each starting state with the fixture admin, including locked states.
+      await admin.query(
+        `INSERT INTO sewrelay.orders(id,owner_id,currency,decimals,revenue,state,state_version)
+         VALUES ($1,$2,'USD',6,1,$3,$4)`, [order, owner, source, version],
+      );
+      await admin.query(
+        `INSERT INTO sewrelay.events(owner_id,order_id,state_version,previous_state,next_state,idempotency_key)
+         VALUES ($1,$2,$3,$4,$5,$6)`,
+        [owner, order, version, source === "intake" ? "sourcing" : "intake", source, key()],
+      );
+
+      const readOrder = () => app.query(
+        "SELECT state, state_version FROM sewrelay.orders WHERE owner_id=$1 AND id=$2", [owner, order],
+      );
+      const readEvents = () => app.query(
+        "SELECT * FROM sewrelay.events WHERE owner_id=$1 AND order_id=$2 ORDER BY state_version", [owner, order],
+      );
+      const originalOrder = (await readOrder()).rows;
+      const originalEvents = (await readEvents()).rows;
+      assert.deepEqual(originalOrder, [{ state: source, state_version: version }]);
+      assert.equal(originalEvents.length, 1);
+
+      const transition = app.query(
+        "SELECT * FROM sewrelay.transition_order($1,$2,$3,$4,$5)", [owner, order, version, target, requestKey],
+      );
+      if (allowed) {
+        const result = await transition;
+        assert.equal(result.rowCount, 1);
+        const [event] = result.rows;
+        assert.equal(event.owner_id, owner);
+        assert.equal(event.order_id, order);
+        assert.equal(event.previous_state, source);
+        assert.equal(event.next_state, target);
+        assert.equal(event.state_version, version + 1);
+        assert.equal(event.idempotency_key, requestKey);
+        assert.deepEqual((await readOrder()).rows, [{ state: target, state_version: version + 1 }]);
+        assert.deepEqual((await readEvents()).rows, [...originalEvents, event]);
+      } else {
+        await assert.rejects(transition, {
+          code: "55000",
+          message: financialDestinations.has(target) ? "financial states disabled" : "transition forbidden",
+        });
+        assert.deepEqual((await readOrder()).rows, originalOrder);
+        assert.deepEqual((await readEvents()).rows, originalEvents);
+      }
+    });
+  }
+}
