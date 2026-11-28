@@ -1,0 +1,176 @@
+import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
+import { before, after, test } from "node:test";
+import { Pool } from "pg";
+import { hashPassword, sessionHash } from "../server/credentials.ts";
+import { authenticate, currentOwner, listOrders, logout, transitionForSession } from "../server/foundation.ts";
+
+const adminUrl = process.env.SEWRELAY_TEST_ADMIN_URL;
+const appUrl = process.env.SEWRELAY_TEST_APP_URL;
+if (!adminUrl || !appUrl || new URL(adminUrl).pathname !== "/sewrelay_foundation" ||
+    new URL(appUrl).pathname !== "/sewrelay_foundation" ||
+    [adminUrl, appUrl].some((url) => !["127.0.0.1", "localhost"].includes(new URL(url).hostname))) {
+  throw new Error("Use the isolated loopback sewrelay_foundation test database");
+}
+const admin = new Pool({ connectionString: adminUrl });
+const app = new Pool({ connectionString: appUrl });
+const owners = [randomUUID(), randomUUID()];
+const orders = [randomUUID(), randomUUID(), randomUUID()];
+const emails = owners.map(id => `synthetic-${id}@example.invalid`);
+const password = randomBytes(24).toString("hex");
+const key = () => `synthetic-${randomUUID()}`;
+let token;
+let otherToken;
+let supplier;
+let quotation;
+let approval;
+
+before(async () => {
+  const { rows: [version] } = await app.query("SHOW server_version");
+  assert.match(version.server_version, /^16\./);
+  console.log("PostgreSQL", version.server_version);
+  const { rows: [role] } = await app.query(`SELECT current_user AS name, pg_has_role(current_user,'sewrelay_app','member') AS restricted,
+    (SELECT rolsuper FROM pg_roles WHERE rolname=current_user) AS superuser`);
+  assert.equal(role.restricted, true);
+  assert.equal(role.superuser, false);
+
+  for (const [i, id] of owners.entries()) {
+    const { salt, hash } = await hashPassword(password);
+    await admin.query("INSERT INTO sewrelay.owners VALUES ($1,$2,$3,$4)", [id, emails[i], salt, hash]);
+  }
+  for (const [i, id] of orders.entries()) {
+    await app.query("INSERT INTO sewrelay.orders (owner_id,id,currency,decimals,revenue) VALUES ($1,$2,'USD',6,100)", [owners[i === 1 ? 1 : 0], id]);
+  }
+  ({ rows: [{ id: supplier }] } = await admin.query(
+    "INSERT INTO sewrelay.suppliers(owner_id,recipient_reference) VALUES ($1,'synthetic-supplier') RETURNING id", [owners[0]],
+  ));
+  const expires = new Date("2030-01-01T00:00:00Z");
+  ({ rows: [{ id: quotation }] } = await admin.query(
+    `INSERT INTO sewrelay.quotations(owner_id,order_id,order_revision,supplier_id,currency,decimals,materials,labor,valid_from,expires_at)
+     VALUES ($1,$2,1,$3,'USD',6,1,0,now(),$4) RETURNING id`, [owners[0], orders[0], supplier, expires],
+  ));
+  await admin.query("INSERT INTO sewrelay.policies VALUES ($1,'synthetic', 'USD',6,0,100,5)", [owners[0]]);
+  const addr = "0x" + "1".repeat(40);
+  ({ rows: [{ id: approval }] } = await admin.query(
+    `INSERT INTO sewrelay.approvals(owner_id,order_id,order_revision,quotation_id,policy_version,nonce,idempotency_key,digest,chain_id,
+      recipient,payment_asset,fee_asset,currency,decimals,approved_amount,fee_currency,fee_decimals,maximum_fee,quote_expires_at,expires_at)
+      VALUES ($1,$2,1,$3,'synthetic','synthetic-nonce','synthetic-approval',repeat('a',64),1,
+      $4,$4,$4,'USD',6,1,'USD',6,0,$5,$5) RETURNING id`, [owners[0], orders[0], quotation, addr, expires],
+  ));
+  token = await authenticate(app, emails[0], password);
+  otherToken = await authenticate(app, emails[1], password);
+  assert.ok(token);
+  assert.ok(otherToken);
+});
+
+after(async () => {
+  await app.end();
+  await admin.end();
+});
+
+test("synthetic authentication rejects bad credentials and enforces stored session expiry and logout", async () => {
+  assert.equal(await authenticate(app, emails[0], "synthetic-wrong"), null);
+  assert.equal(await authenticate(app, "synthetic-missing@example.invalid", password), null);
+  assert.equal((await currentOwner(app, token)).id, owners[0]);
+  const expired = await authenticate(app, emails[0], password);
+  await admin.query("UPDATE sewrelay.sessions SET created_at=now()-interval '2 days', expires_at=now()-interval '1 day' WHERE token_hash=$1", [sessionHash(expired)]);
+  assert.equal(await currentOwner(app, expired), null);
+  const revoked = await authenticate(app, emails[0], password);
+  await logout(app, revoked);
+  assert.equal(await currentOwner(app, revoked), null);
+});
+
+test("synthetic owner-scoped reads and writes reject cross-owner and browser owner overrides", async () => {
+  assert.deepEqual(new Set((await listOrders(app, token)).map(({id}) => id)), new Set([orders[0], orders[2]]));
+  assert.deepEqual((await listOrders(app, otherToken)).map(({id}) => id), [orders[1]]);
+  const request = { orderId: orders[1], expectedVersion: 0, target: "sourcing", idempotencyKey: key() };
+  await assert.rejects(transitionForSession(app, token, request), { code: "P0002" });
+  await assert.rejects(transitionForSession(app, token, { ...request, ownerId: owners[1] }), /invalid transition/);
+  await assert.rejects(listOrders(app, undefined), /unauthorized/);
+});
+
+test("synthetic allowed transitions commit one event, reject forbidden transitions and replay idempotently", async () => {
+  const request = { orderId: orders[0], expectedVersion: 0, target: "sourcing", idempotencyKey: key() };
+  const event = await transitionForSession(app, token, request);
+  assert.deepEqual(await transitionForSession(app, token, request), event);
+  assert.equal((await listOrders(app, token)).find(({id}) => id === orders[0]).state, "sourcing");
+  const { rows: [{ count }] } = await app.query("SELECT count(*) FROM sewrelay.events WHERE owner_id=$1 AND order_id=$2", [owners[0], orders[0]]);
+  assert.equal(count, "1");
+  await assert.rejects(transitionForSession(app, token, { ...request, target: "failed" }), { code: "23505" });
+  await assert.rejects(transitionForSession(app, token, {
+    ...request, expectedVersion: 1, target: "awaiting_approval", idempotencyKey: key(),
+  }), { code: "55000" });
+});
+
+test("synthetic conflicting concurrent transitions cannot both succeed", async () => {
+  const shared = { orderId: orders[2], expectedVersion: 0 };
+  const results = await Promise.allSettled([
+    transitionForSession(app, token, { ...shared, target: "sourcing", idempotencyKey: key() }),
+    transitionForSession(app, token, { ...shared, target: "failed", idempotencyKey: key() }),
+  ]);
+  assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
+  assert.equal(results.find(result => result.status === "rejected").reason.code, "40001");
+});
+
+test("synthetic rolled-back transaction restores order and removes its event", async () => {
+  const connection = await app.connect();
+  const idempotencyKey = key();
+  try {
+    await connection.query("BEGIN");
+    await connection.query("SELECT id FROM sewrelay.transition_order($1,$2,1,'proposed_plan',$3)", [owners[0], orders[0], idempotencyKey]);
+    await connection.query("ROLLBACK");
+  } finally {
+    connection.release();
+  }
+  assert.equal((await listOrders(app, token)).find(({id}) => id === orders[0]).state, "sourcing");
+  assert.equal((await app.query("SELECT id FROM sewrelay.events WHERE owner_id=$1 AND idempotency_key=$2", [owners[0], idempotencyKey])).rowCount, 0);
+});
+
+test("synthetic failed event insert rolls the candidate transition back", async () => {
+  const request = { orderId: orders[0], expectedVersion: 1, target: "proposed_plan", idempotencyKey: key() };
+  await admin.query(`CREATE FUNCTION sewrelay.synthetic_reject_event() RETURNS trigger LANGUAGE plpgsql AS
+    $$ BEGIN RAISE EXCEPTION 'synthetic event insert failure'; END $$;
+    CREATE TRIGGER synthetic_reject_event BEFORE INSERT ON sewrelay.events
+    FOR EACH ROW EXECUTE FUNCTION sewrelay.synthetic_reject_event()`);
+  try {
+    await assert.rejects(transitionForSession(app, token, request), /synthetic event insert failure/);
+  } finally {
+    await admin.query("DROP TRIGGER synthetic_reject_event ON sewrelay.events; DROP FUNCTION sewrelay.synthetic_reject_event()");
+  }
+  assert.equal((await listOrders(app, token)).find(({id}) => id === orders[0]).state, "sourcing");
+});
+
+test("synthetic browser financial flags and direct SQL cannot enable financial transitions", async () => {
+  const request = { orderId: orders[0], expectedVersion: 1, target: "settlement_pending", idempotencyKey: key() };
+  await assert.rejects(transitionForSession(app, token, { ...request, financialExecutionEnabled: true }), /invalid transition/);
+  await assert.rejects(transitionForSession(app, token, request), /financial states disabled/);
+  for (const state of ["settlement_pending", "settlement_confirmed"]) {
+    await assert.rejects(app.query("SELECT id FROM sewrelay.transition_order($1,$2,1,$3,$4)", [owners[0], orders[0], state, key()]), { code: "55000" });
+  }
+  await assert.rejects(app.query("UPDATE sewrelay.orders SET state='settlement_confirmed' WHERE id=$1", [orders[0]]), { code: "42501" });
+});
+
+test("restricted role cannot update, delete or truncate events or approvals", async () => {
+  for (const table of ["events", "approvals"]) {
+    for (const sql of [
+      `UPDATE sewrelay.${table} SET id=id WHERE false`,
+      `DELETE FROM sewrelay.${table} WHERE false`,
+      `TRUNCATE sewrelay.${table}`,
+    ]) {
+      await assert.rejects(app.query(sql), { code: "42501" });
+      await assert.rejects(admin.query(sql), { code: "55000" });
+    }
+  }
+  assert.equal((await app.query("SELECT id FROM sewrelay.approvals WHERE id=$1",[approval])).rowCount,1);
+});
+
+test("synthetic fractional, special and cross-owner SQL data fail constraints", async () => {
+  for (const value of ["1.25", "1.0", "NaN", "Infinity", "-1", "0", "9".repeat(79)]) {
+    await assert.rejects(app.query("INSERT INTO sewrelay.orders(owner_id,currency,decimals,revenue) VALUES ($1,'USD',6,$2)", [owners[0], value]), { code: "23514" });
+  }
+  await assert.rejects(app.query("INSERT INTO sewrelay.orders(owner_id,currency,decimals,revenue) VALUES ($1,'USD',6.5,1)", [owners[0]]), { code: "23514" });
+  await assert.rejects(admin.query(
+    `INSERT INTO sewrelay.quotations(owner_id,order_id,order_revision,supplier_id,currency,decimals,materials,labor,valid_from,expires_at)
+      VALUES ($1,$2,1,$3,'USD',6,1,0,now(),now()+interval '1 day')`, [owners[0], orders[1], supplier],
+  ), { code: "23503" });
+});

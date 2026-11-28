@@ -13,12 +13,30 @@
     "node": ">=24"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "build": "tsc",
-    "test": "npm run build && node --test"
+    "guard": "node scripts/dependency-guard.mjs",
+    "typecheck": "npm run guard && tsc --noEmit",
+    "lint": "npm run guard && eslint .",
+    "build": "npm run guard && npm run build:core && next build",
+    "build:core": "tsc -p tsconfig.lib.json",
+    "test": "npm run guard && npm run build:core && node --test test/core.test.mjs test/foundation.test.mjs",
+    "test:db": "npm run guard && node --test test/postgres.integration.mjs",
+    "dev": "npm run guard && next dev --hostname 127.0.0.1",
+    "start": "npm run guard && next start --hostname 127.0.0.1",
+    "seed:owner": "node scripts/seed-owner.mjs"
   },
   "devDependencies": {
     "@types/node": "24.10.0",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@typescript-eslint/parser": "8.74.0",
+    "eslint": "10.16.0",
     "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "next": "16.4.6",
+    "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   }
 }

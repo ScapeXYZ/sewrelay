@@ -36,3 +36,6 @@ private/
 # Local TypeScript dependencies and build output
 /node_modules/
 /dist/
+/.next/
+/next-env.d.ts
+/*.tsbuildinfo
