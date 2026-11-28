@@ -145,7 +145,7 @@ test("synthetic production login sets Secure with the former local override enab
 });
 
 test("synthetic production already protects the five original actions across origins", async t => {
-  await withProduction(appUrl, async ({ origin, loginHtml }) => {
+  await withProduction(appUrl, async ({ origin, loginHtml, originMismatchCount, assertOriginMismatch }) => {
     async function snapshot() {
       return Promise.all(["sessions","orders","events","suppliers","quotations"].map(async table =>
         (await app.query("SELECT to_jsonb(row)::text AS record FROM sewrelay." + table +
@@ -153,8 +153,10 @@ test("synthetic production already protects the five original actions across ori
     }
     async function exercise(path, form, label, cookie) {
       const previous = await snapshot();
+      const diagnostics = originMismatchCount();
       const denied = await submitForm(origin,path,form,"https://synthetic-cross-origin.example.invalid",cookie);
       assert.ok(denied.status >= 400);
+      await assertOriginMismatch(diagnostics);
       assert.equal(denied.headers.getSetCookie().length,0);
       assert.deepEqual(await snapshot(),previous);
       const allowed = await submitForm(origin,path,form,origin,cookie);

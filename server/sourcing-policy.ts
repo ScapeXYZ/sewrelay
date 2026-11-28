@@ -4,6 +4,7 @@ import { currency } from "../src/schemas.ts";
 import { integer, positiveMoney, reference, ValidationError } from "../src/validation.ts";
 import { atomicAmount, raw, utcDate, whole } from "./intake-input.ts";
 import type { OrderDetail, QuoteDetail } from "./intake.ts";
+import { recipientChain, type RecipientRevision } from "./recipients.ts";
 
 function manualConversion(form: FormData, order: OrderDetail) {
   const sourceCurrency = raw(form, "Conversion from");
@@ -47,7 +48,8 @@ export type SavedPolicy = {
   terms: ReturnType<typeof readPolicyTerms>;
 };
 
-export function compareQuote(order: OrderDetail, quote: QuoteDetail, policy: SavedPolicy | null, now: number, historical = false) {
+export function compareQuote(order: OrderDetail, quote: QuoteDetail, policy: SavedPolicy | null, now: number,
+  recipient: RecipientRevision | undefined, historical = false) {
   const eligibility: string[] = [];
   if (historical) eligibility.push("superseded_quote");
   if (quote.order_revision !== order.revision) eligibility.push("order_revision_mismatch");
@@ -55,6 +57,10 @@ export function compareQuote(order: OrderDetail, quote: QuoteDetail, policy: Sav
   if (quote.unresolved_fields.length || order.unresolved_fields?.length) eligibility.push("unresolved_fields");
   if (quote.availability !== "available") eligibility.push("unavailable");
   if (!quote.sha256 || !quote.captured_at) eligibility.push("evidence_integrity_unavailable");
+  if (!recipient) eligibility.push("recipient_required");
+  else if (!recipient.active) eligibility.push("recipient_inactive");
+  else if (recipient.chain_id !== recipientChain.id || recipient.supplier_id !== quote.supplier_id ||
+    recipient.recipient_reference !== quote.recipient_reference) eligibility.push("recipient_registry_mismatch");
   if (!policy || policy.order_revision !== order.revision) {
     eligibility.push("current_policy_required");
     return { eligible: false, eligibility, decision: null, estimatedConversion: false };

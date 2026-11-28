@@ -9,6 +9,7 @@ import { confirmIntakeForSession, createOrderForSession, readOrderForSession, re
   reviseOrderForSession, reviseQuoteForSession } from "../server/intake.ts";
 import { contextForm, orderForm, quoteForm } from "./intake-fixtures.mjs";
 import { mutateSourcingForSession, readSourcingForSession } from "../server/sourcing.ts";
+import { saveRecipientForSession } from "../server/recipients.ts";
 
 const adminUrl = process.env.SEWRELAY_TEST_ADMIN_URL;
 const appUrl = process.env.SEWRELAY_TEST_APP_URL;
@@ -388,6 +389,28 @@ function comparableQuote(id, fields = {}) {
   for (const [field,value] of Object.entries(fields)) form.set(field,String(value));
   return form;
 }
+
+function recipientForm(record, supplierId, revision = 0, address = "0x" + "1".repeat(40)) {
+  const form = contextForm(record.order.id,record.order.state_version);
+  for (const [name,value] of Object.entries({
+    "Supplier ID":supplierId, "Recipient revision":String(revision), "Wallet address":address,
+    "Repeat wallet address":address, "Chain ID":"42220", "Recipient status":"active",
+    "Control confirmation":"Synthetic fixture note for local testing",
+  })) form.set(name,value);
+  return form;
+}
+
+async function registeredQuote(fixture, form) {
+  const saved = await recordQuoteForSession(app,token,form);
+  const record = await fixture.read();
+  const supplier = record.comparison.find(item => item.quote.id === saved.quoteId).quote.supplier_id;
+  await saveRecipientForSession(app,token,recipientForm(record,supplier));
+  return saved;
+}
+
+function approveFields(record) {
+  return { "Proposal ID":record.proposal.id, "Reviewed digest":record.review.digest };
+}
 function proposalFields(record, quote) {
   return { "Quotation record ID": quote.id, "Quote revision": quote.revision, "Policy version": record.policy.version };
 }
@@ -395,7 +418,7 @@ function proposalFields(record, quote) {
 async function approvedCandidate() {
   const fixture = await setupSourcing();
   const quote = comparableQuote(fixture.id);
-  const { quoteId } = await recordQuoteForSession(app,token,quote);
+  const { quoteId } = await registeredQuote(fixture,quote);
   let record = await fixture.read();
   await mutateSourcingForSession(app,token,sourcingForm(record,"save-policy",policyInputs(record)));
   record = await fixture.read();
@@ -410,10 +433,10 @@ async function approvedCandidate() {
 
 test("synthetic PostgreSQL comparison preserves eligibility, exact totals and cap boundaries", async () => {
   const fixture = await setupSourcing();
-  const valid = await recordQuoteForSession(app,token,comparableQuote(fixture.id));
+  const valid = await registeredQuote(fixture,comparableQuote(fixture.id));
   const unresolved = await recordQuoteForSession(app,token,comparableQuote(fixture.id,{"Unresolved fields":"synthetic-color"}));
   const refOnly = await recordQuoteForSession(app,token,comparableQuote(fixture.id,{"Forwarded quotation":""}));
-  const mixed = await recordQuoteForSession(app,token,comparableQuote(fixture.id,{ Currency:"NGN", Decimals:"18" }));
+  const mixed = await registeredQuote(fixture,comparableQuote(fixture.id,{ Currency:"NGN", Decimals:"18" }));
   const massive = await recordQuoteForSession(app,token,comparableQuote(fixture.id,{ Materials:"9007199254740993.000001", Labor:"0" }));
   const expiry = await recordQuoteForSession(app,token,comparableQuote(fixture.id));
   // Seed legacy metadata for a historical expired offer as schema owner. The normal entry path rejects expired offers.
@@ -463,7 +486,7 @@ test("synthetic PostgreSQL comparison preserves eligibility, exact totals and ca
 
 test("synthetic proposal guards, policy rejection, owner isolation and rollback", async () => {
   const fixture = await setupSourcing();
-  const quote = await recordQuoteForSession(app,token,comparableQuote(fixture.id,{ Availability:"unknown" }));
+  const quote = await registeredQuote(fixture,comparableQuote(fixture.id,{ Availability:"unknown" }));
   let record = await fixture.read();
   const policy = sourcingForm(record,"save-policy",policyInputs(record));
   await assert.rejects(mutateSourcingForSession(app,undefined,policy),/unauthorized/);
@@ -475,7 +498,7 @@ test("synthetic proposal guards, policy rejection, owner isolation and rollback"
   const blocked = record.comparison.find(item => item.quote.id === quote.quoteId);
   await assert.rejects(mutateSourcingForSession(app,token,sourcingForm(record,"propose",proposalFields(record,blocked.quote))),/ineligible/);
   await assert.rejects(mutateSourcingForSession(app,token,sourcingForm(record,"confirm",{"Proposal ID":randomUUID()})),/unavailable/);
-  const valid = await recordQuoteForSession(app,token,comparableQuote(fixture.id));
+  const valid = await registeredQuote(fixture,comparableQuote(fixture.id));
   record = await fixture.read();
   const eligible = record.comparison.find(item => item.quote.id === valid.quoteId);
   const propose = sourcingForm(record,"propose",proposalFields(record,eligible.quote));
@@ -496,7 +519,7 @@ test("synthetic proposal guards, policy rejection, owner isolation and rollback"
 test("synthetic non-financial approval is exact, immutable, idempotent and serialized", async () => {
   const fixture = await approvedCandidate();
   const { record, id } = fixture;
-  const fields = {"Proposal ID":record.proposal.id};
+  const fields = approveFields(record);
   const approve = sourcingForm(record,"approve",fields);
   approve.set("Recipient","synthetic-browser-override");
   approve.set("Approved payment amount","999");
@@ -510,6 +533,8 @@ test("synthetic non-financial approval is exact, immutable, idempotent and seria
   const [saved] = same.approvals;
   assert.equal(saved.current,true);
   assert.equal(saved.digest,createHash("sha256").update(saved.canonical,"utf8").digest("hex"));
+  assert.deepEqual(JSON.parse(saved.canonical)[1],record.review.fields);
+  assert.equal(saved.digest,record.review.digest);
   assert.ok(saved.canonical.includes(fixture.quoteId));
   assert.ok(!saved.canonical.includes("synthetic-browser-override"));
   assert.ok(saved.canonical.includes("financial_execution_disabled"));
@@ -524,15 +549,18 @@ test("synthetic non-financial approval is exact, immutable, idempotent and seria
   await assert.rejects(transitionForSession(app,token,{orderId:id,expectedVersion:3,target:"settlement_pending",idempotencyKey:key()}),/financial states disabled/);
 });
 
-for (const change of ["policy","order","quotation"]) {
+for (const change of ["policy","order","quotation","recipient"]) {
   test("synthetic sourcing approval remains historical after " + change + " change", async () => {
     const fixture = await approvedCandidate();
-    const approve = sourcingForm(fixture.record,"approve",{"Proposal ID":fixture.record.proposal.id});
+    const approve = sourcingForm(fixture.record,"approve",approveFields(fixture.record));
     await mutateSourcingForSession(app,token,approve);
     let latest = await fixture.read();
     assert.equal(latest.approvals[0].current,true);
     if (change === "policy") {
       await mutateSourcingForSession(app,token,sourcingForm(latest,"save-policy",policyInputs(latest,{"Spending cap":"39"})));
+    } else if (change === "recipient") {
+      const { recipient } = latest.comparison[0];
+      await saveRecipientForSession(app,token,recipientForm(latest,recipient.supplier_id,recipient.revision,"0x" + "2".repeat(40)));
     } else {
       await mutateSourcingForSession(app,token,sourcingForm(latest,"reopen"));
       latest = await fixture.read();
@@ -556,6 +584,106 @@ for (const change of ["policy","order","quotation"]) {
     if (change === "order") assert.ok(latest.comparison[0].result.eligibility.includes("order_revision_mismatch"));
   });
 }
+
+
+test("synthetic recipient registry validates input, blocks missing and inactive entries, and preserves revisions", async () => {
+  const fixture = await setupSourcing();
+  await recordQuoteForSession(app,token,comparableQuote(fixture.id));
+  let record = await fixture.read();
+  await mutateSourcingForSession(app,token,sourcingForm(record,"save-policy",policyInputs(record)));
+  record = await fixture.read();
+  const { quote, result } = record.comparison[0];
+  assert.ok(result.eligibility.includes("recipient_required"));
+  const make = (revision = 0) => recipientForm(record,quote.supplier_id,revision);
+  const bad = make();
+  bad.set("Wallet address","0xnot-an-address");
+  await assert.rejects(saveRecipientForSession(app,token,bad),/20-byte/);
+  const mismatch = make();
+  mismatch.set("Repeat wallet address","0x" + "2".repeat(40));
+  await assert.rejects(saveRecipientForSession(app,token,mismatch),/do not match/);
+  const chain = make();
+  chain.set("Chain ID","1");
+  await assert.rejects(saveRecipientForSession(app,token,chain),/unsupported chain/);
+  await assert.rejects(saveRecipientForSession(app,undefined,make()),/unauthorized/);
+  await assert.rejects(saveRecipientForSession(app,otherToken,make()),/unavailable/);
+  assert.equal(await readSourcingForSession(app,otherToken,fixture.id),null);
+  const foreign = make();
+  foreign.set("Supplier ID",randomUUID());
+  await assert.rejects(saveRecipientForSession(app,token,foreign),/unavailable/);
+  const requests = [make(),make()];
+  requests[1].set("Recipient status","inactive");
+  const writers = await Promise.allSettled(requests.map(form => saveRecipientForSession(app,token,form)));
+  assert.deepEqual(writers.map(result => result.status).sort(),["fulfilled","rejected"]);
+  assert.match(writers.find(result => result.status === "rejected").reason.message,/recipient changed/);
+  record = await fixture.read();
+  const first = record.recipients[0];
+  assert.equal(first.revision,1);
+  assert.equal(first.chain_id,42220);
+  assert.ok(first.recorded_at instanceof Date);
+  const revision = make(1);
+  revision.set("Recipient status","inactive");
+  await saveRecipientForSession(app,token,revision);
+  record = await fixture.read();
+  assert.equal(record.recipients.length,2);
+  assert.deepEqual(record.recipients[1],first);
+  assert.ok(record.comparison[0].result.eligibility.includes("recipient_inactive"));
+  assert.ok(!record.comparison[0].result.eligible);
+  for (const sql of ["UPDATE sewrelay.recipient_revisions SET address=address WHERE false",
+    "DELETE FROM sewrelay.recipient_revisions WHERE false","TRUNCATE sewrelay.recipient_revisions"]) {
+    await assert.rejects(app.query(sql),{code:"42501"});
+    await assert.rejects(admin.query(sql),error => error.code === "55000" || (sql.startsWith("TRUNCATE") && error.code === "0A000"));
+  }
+});
+
+test("synthetic approval rejects a changed review and only one approval is database-current across reopened plans", async () => {
+  const fixture = await approvedCandidate();
+  const original = fixture.record;
+  const canonical = JSON.parse(original.review.canonical);
+  canonical[1]["Maximum fee (atomic)"] = "3000000";
+  const alteredDigest = createHash("sha256").update(JSON.stringify(canonical),"utf8").digest("hex");
+  assert.notEqual(alteredDigest,original.review.digest);
+  const altered = sourcingForm(original,"approve",{...approveFields(original),"Reviewed digest":alteredDigest});
+  await assert.rejects(mutateSourcingForSession(app,token,altered),/Review changed/);
+  assert.equal((await fixture.read()).approvals.length,0);
+  const initialRecipient = original.comparison[0].recipient;
+  await saveRecipientForSession(app,token,
+    recipientForm(original,initialRecipient.supplier_id,initialRecipient.revision,"0x" + "3".repeat(40)));
+  await assert.rejects(mutateSourcingForSession(app,token,sourcingForm(original,"approve",approveFields(original))),/Review changed/);
+  let record = await fixture.read();
+  assert.notEqual(record.review.digest,original.review.digest);
+  await mutateSourcingForSession(app,token,sourcingForm(record,"approve",approveFields(record)));
+  record = await fixture.read();
+  assert.equal(record.approvals[0].current,true);
+  await mutateSourcingForSession(app,token,sourcingForm(record,"reopen"));
+  record = await fixture.read();
+  await mutateSourcingForSession(app,token,sourcingForm(record,"propose",proposalFields(record,record.comparison[0].quote)));
+  record = await fixture.read();
+  await mutateSourcingForSession(app,token,sourcingForm(record,"confirm",{"Proposal ID":record.proposal.id}));
+  record = await fixture.read();
+  await mutateSourcingForSession(app,token,sourcingForm(record,"approve",approveFields(record)));
+  record = await fixture.read();
+  assert.equal(record.approvals.length,2);
+  assert.equal(record.approvals.filter(item => item.current).length,1);
+  assert.equal(record.order.revision,original.order.revision);
+  const { rows } = await app.query("SELECT recipient_revision,nonce FROM sewrelay.sourcing_approvals WHERE owner_id=$1 AND order_id=$2",
+    [owners[0],fixture.id]);
+  assert.ok(rows.every(row => row.recipient_revision === 2));
+  assert.equal(new Set(rows.map(row => row.nonce)).size,2);
+});
+
+test("synthetic expired sourcing approval is retained and never database-current", async () => {
+  const { record, id } = await approvedCandidate();
+  const { proposal, review } = record;
+  const { recipient } = record.comparison[0];
+  const canonical = JSON.parse(review.canonical);
+  canonical[1]["Approval expires"] = "2021-01-01T00:00:00.000Z";
+  const serialized = JSON.stringify(canonical);
+  const digest = createHash("sha256").update(serialized,"utf8").digest("hex");
+  await admin.query("INSERT INTO sewrelay.sourcing_approvals(owner_id,order_id,proposal_id,nonce,request_key,canonical,digest,recorded_at,expires_at,recipient_id,recipient_revision) VALUES($1,$2,$3,$3,$4,$5,$6,'2020-01-01T00:00:00Z','2021-01-01T00:00:00Z',$7,$8)",
+    [owners[0],id,proposal.id,randomUUID(),serialized,digest,recipient.supplier_id,recipient.revision]);
+  assert.equal((await readSourcingForSession(app,token,id)).approvals[0].current,false);
+  assert.equal((await app.query("SELECT 1 FROM sewrelay.current_sourcing_approvals WHERE owner_id=$1 AND order_id=$2",[owners[0],id])).rowCount,0);
+});
 
 test("synthetic evidence preserves original Unicode, whitespace and inert markup under immutable ownership", async () => {
   const id = await sourceForTest();
@@ -712,11 +840,11 @@ test("synthetic approval revision gate rejects old quote and order revisions whi
 });
 
 test("production HTTP rejects cross-origin mutations and isolates revision pages", async t => {
-  await withProduction(appUrl, async ({ origin, loginHtml }) => {
+  await withProduction(appUrl, async ({ origin, loginHtml, originMismatchCount, assertOriginMismatch }) => {
     const external = "https://synthetic-cross-origin.example.invalid";
     const owner = owners[0];
     const scopedTables = ["sessions", "orders", "order_revisions", "events", "suppliers", "quotations", "quote_revisions",
-      "quotation_evidence", "approvals", "sourcing_policies", "sourcing_proposals", "sourcing_confirmations", "sourcing_approvals"];
+      "quotation_evidence", "approvals", "sourcing_policies", "sourcing_proposals", "sourcing_confirmations", "sourcing_approvals", "recipient_revisions"];
     async function snapshot() {
       return Promise.all(scopedTables.map(async table => (await app.query(
         "SELECT to_jsonb(row)::text AS record FROM sewrelay." + table +
@@ -729,17 +857,21 @@ test("production HTTP rejects cross-origin mutations and isolates revision pages
     }
     async function checkMutation(label, path, form, cookie, verify) {
       await t.test(label, async subtest => {
+        if (label.startsWith("sourcingAction:")) assert.equal(form.get("Sourcing action"),label.split(":")[1]);
         const before = await snapshot();
+        const diagnostics = originMismatchCount();
         const denied = await submitForm(origin, path, form, external, cookie);
         await denied.arrayBuffer();
         assert.ok(denied.status >= 400, "framework rejected cross-origin action, got " + denied.status);
+        await assertOriginMismatch(diagnostics);
         assert.equal(denied.headers.getSetCookie().length, 0);
         assert.deepEqual(await snapshot(), before);
         const permitted = await submitForm(origin, path, form, origin, cookie);
         await permitted.arrayBuffer();
         assert.equal(permitted.status, 303);
         await verify(permitted);
-        subtest.diagnostic("cross-origin HTTP " + denied.status + ", same-origin HTTP " + permitted.status);
+        assert.equal(originMismatchCount(),diagnostics+1);
+        subtest.diagnostic("Next.js Origin/Host mismatch: HTTP " + denied.status + ", same-origin HTTP " + permitted.status);
       });
     }
 
@@ -747,7 +879,7 @@ test("production HTTP rejects cross-origin mutations and isolates revision pages
     login.set("email", emails[0]);
     login.set("password", password);
     let cookie;
-    await checkMutation("login", "/login", login, undefined, async response => {
+    await checkMutation("loginAction", "/login", login, undefined, async response => {
       const setCookie = response.headers.getSetCookie().find(value => value.startsWith("sewrelay_session="));
       assert.ok(setCookie, "login set a session cookie");
       for (const attribute of [/;\s*Secure(?:;|$)/i, /;\s*HttpOnly(?:;|$)/i, /;\s*SameSite=Lax(?:;|$)/i, /;\s*Max-Age=86400(?:;|$)/i]) {
@@ -766,7 +898,7 @@ test("production HTTP rejects cross-origin mutations and isolates revision pages
     assert.deepEqual(await snapshot(), beforeAnonymous);
 
     let id;
-    await checkMutation("create order", "/orders/new", order, cookie, async () => {
+    await checkMutation("createOrderAction", "/orders/new", order, cookie, async () => {
       const { rows } = await app.query("SELECT id FROM sewrelay.orders WHERE owner_id=$1 AND reference=$2", [owner, reference]);
       assert.equal(rows.length, 1);
       id = rows[0].id;
@@ -774,7 +906,7 @@ test("production HTTP rejects cross-origin mutations and isolates revision pages
     assert.ok(id);
     const detail = "/orders/" + id;
     const confirm = await formAt(detail, contextForm(id), "Confirm intake and start sourcing", cookie);
-    await checkMutation("confirm intake", detail, confirm, cookie, async () => {
+    await checkMutation("confirmIntakeAction", detail, confirm, cookie, async () => {
       assert.equal((await readOrderForSession(app, token, id)).order.state, "sourcing");
       const { rows } = await app.query("SELECT next_state FROM sewrelay.events WHERE owner_id=$1 AND order_id=$2", [owner, id]);
       assert.deepEqual(rows, [{ next_state: "sourcing" }]);
@@ -783,7 +915,7 @@ test("production HTTP rejects cross-origin mutations and isolates revision pages
     const quote = await formAt(detail + "/quotation", quoteForm(id), "Save manual quotation", cookie);
     quote.set("Forwarded quotation", "Synthetic HTTP evidence");
     let quoteId;
-    await checkMutation("record quotation", detail + "/quotation", quote, cookie, async () => {
+    await checkMutation("recordQuoteAction", detail + "/quotation", quote, cookie, async () => {
       const { quotes } = await readOrderForSession(app, token, id);
       assert.equal(quotes.length, 1);
       assert.ok(quotes[0].evidence_id);
@@ -794,7 +926,7 @@ test("production HTTP rejects cross-origin mutations and isolates revision pages
     const reviseOrderPath = detail + "?edit=order";
     const revisedOrder = await formAt(reviseOrderPath, orderEdit(order, id, 1, 1), "Save order revision", cookie);
     revisedOrder.set("Revenue", "130");
-    await checkMutation("revise order", reviseOrderPath, revisedOrder, cookie, async () => {
+    await checkMutation("reviseOrderAction", reviseOrderPath, revisedOrder, cookie, async () => {
       const { order, orderHistory } = await readOrderForSession(app, token, id);
       assert.equal(order.revision, 2);
       assert.equal(order.revenue, "130000000");
@@ -803,7 +935,7 @@ test("production HTTP rejects cross-origin mutations and isolates revision pages
     const reviseQuotePath = detail + "/quotation?edit=" + quoteId;
     const revisedQuote = await formAt(reviseQuotePath, quoteEdit(quote, id, quoteId, 2), "Save quotation revision", cookie);
     revisedQuote.set("Materials", "25");
-    await checkMutation("revise quotation", reviseQuotePath, revisedQuote, cookie, async () => {
+    await checkMutation("reviseQuoteAction", reviseQuotePath, revisedQuote, cookie, async () => {
       const { quotes: [current], quoteHistory } = await readOrderForSession(app, token, id);
       assert.equal(current.revision, 2);
       assert.equal(current.order_revision, 2);
@@ -829,6 +961,12 @@ test("production HTTP rejects cross-origin mutations and isolates revision pages
     await recordQuoteForSession(app,token,comparableQuote(fixture.id));
     const sourcing = "/orders/" + fixture.id + "/sourcing";
     let sourcingRecord = await fixture.read();
+    const register = await formAt(sourcing,recipientForm(sourcingRecord,sourcingRecord.comparison[0].quote.supplier_id),
+      "Save recipient revision",cookie);
+    await checkMutation("saveRecipientAction",sourcing,register,cookie,async () => {
+      sourcingRecord = await fixture.read();
+      assert.equal(sourcingRecord.recipients[0].revision,1);
+    });
     const savePolicy = await formAt(sourcing,sourcingForm(sourcingRecord,"save-policy",policyInputs(sourcingRecord)),"Save policy",cookie);
     const beforeAnonymousPolicy = await snapshot();
     const anonymousPolicy = await submitForm(origin,sourcing,savePolicy);
@@ -842,31 +980,44 @@ test("production HTTP rejects cross-origin mutations and isolates revision pages
     assert.ok([200,404].includes(otherView.status));
     assert.ok(!(await otherView.text()).includes(fixture.form.get("Order identifier")));
 
-    await checkMutation("save sourcing policy",sourcing,savePolicy,cookie,async () => {
+    await checkMutation("sourcingAction:save-policy",sourcing,savePolicy,cookie,async () => {
       sourcingRecord = await fixture.read();
       assert.equal(sourcingRecord.policy.version,1);
     });
     const propose = await formAt(sourcing,sourcingForm(sourcingRecord,"propose",
       proposalFields(sourcingRecord,sourcingRecord.comparison[0].quote)),"Propose this quotation",cookie);
-    await checkMutation("propose quotation",sourcing,propose,cookie,async () => {
+    await checkMutation("sourcingAction:propose",sourcing,propose,cookie,async () => {
       sourcingRecord = await fixture.read();
       assert.equal(sourcingRecord.order.state,"proposed_plan");
     });
     const confirmPlan = await formAt(sourcing,sourcingForm(sourcingRecord,"confirm",{"Proposal ID":sourcingRecord.proposal.id}),
       "Confirm sourcing plan",cookie);
-    await checkMutation("confirm sourcing plan",sourcing,confirmPlan,cookie,async () => {
+    await checkMutation("sourcingAction:confirm",sourcing,confirmPlan,cookie,async () => {
       sourcingRecord = await fixture.read();
       assert.equal(sourcingRecord.order.state,"awaiting_approval");
     });
-    const approvePlan = await formAt(sourcing,sourcingForm(sourcingRecord,"approve",{"Proposal ID":sourcingRecord.proposal.id}),
+    const reviewPage = await fetch(origin + sourcing,{headers:{cookie}});
+    const htmlWithoutStreamScripts = (await reviewPage.text()).replace(/<script\b[^>]*>[\s\S]*?<\/script>|<!--[\s\S]*?-->/g,"");
+    const reviewHtml = htmlWithoutStreamScripts.match(/<section aria-label="Exact approval review">([\s\S]*?)<\/section>/)?.[1];
+    assert.ok(reviewHtml);
+    const decode = value => value.replace(/&quot;/g,'"').replace(/&#x27;/g,"'").replace(/&amp;/g,"&");
+    // React may stream individual list children into hidden segments referenced by the review's placeholders.
+    const streamedTerms = [...reviewHtml.matchAll(/<template id="P:([0-9a-f]+)"><\/template>/g)].map(([,segment]) =>
+      htmlWithoutStreamScripts.match(new RegExp('<div hidden id="S:' + segment + '"><div>(<dt>[^<]*</dt><dd>[^<]*</dd>)</div></div>'))?.[1] ?? "");
+    const visibleFields = Object.fromEntries([...(reviewHtml + streamedTerms.join("")).matchAll(/<dt>([^<]*)<\/dt><dd>([^<]*)<\/dd>/g)]
+      .map(([,label,value]) => [decode(label),decode(value)]));
+    assert.deepEqual(visibleFields,Object.fromEntries(Object.entries(sourcingRecord.review.fields)
+      .map(([label,value]) => [label,String(value ?? "None")])));
+    assert.ok(reviewHtml.includes(sourcingRecord.review.digest));
+    const approvePlan = await formAt(sourcing,sourcingForm(sourcingRecord,"approve",approveFields(sourcingRecord)),
       "Record non-financial approval",cookie);
-    await checkMutation("record sourcing approval",sourcing,approvePlan,cookie,async () => {
+    await checkMutation("sourcingAction:approve",sourcing,approvePlan,cookie,async () => {
       sourcingRecord = await fixture.read();
       assert.equal(sourcingRecord.approvals.length,1);
       assert.equal(sourcingRecord.approvals[0].current,true);
     });
     const reopenPlan = await formAt(sourcing,sourcingForm(sourcingRecord,"reopen"),"Return to Sourcing",cookie);
-    await checkMutation("reopen sourcing",sourcing,reopenPlan,cookie,async () => {
+    await checkMutation("sourcingAction:reopen",sourcing,reopenPlan,cookie,async () => {
       sourcingRecord = await fixture.read();
       assert.equal(sourcingRecord.order.state,"sourcing");
       assert.equal(sourcingRecord.approvals[0].current,false);
@@ -876,7 +1027,7 @@ test("production HTTP rejects cross-origin mutations and isolates revision pages
     assert.equal(staleApproval.status,200);
     assert.deepEqual(await snapshot(),beforeStale);
     const logout = await formAt("/", new FormData(), "Sign out", cookie);
-    await checkMutation("logout", "/", logout, cookie, async response => {
+    await checkMutation("logoutAction", "/", logout, cookie, async response => {
       assert.equal(response.headers.get("location"), "/login");
       assert.equal(await currentOwner(app, cookie.slice("sewrelay_session=".length)), null);
       assert.ok(response.headers.getSetCookie().some(value => value.startsWith("sewrelay_session=;")));

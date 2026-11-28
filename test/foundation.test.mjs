@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { verifyOriginCoverage } from "../scripts/origin-coverage.mjs";
 import { atomicAmount, displayAmount, readOrderForm, readQuoteForm } from "../server/intake-input.ts";
 import { orderForm, quoteForm } from "./intake-fixtures.mjs";
 import { test } from "node:test";
@@ -40,6 +41,19 @@ test("synthetic intake amounts convert exactly at zero, six and eighteen decimal
   assert.equal(displayAmount("9007199254740993000001", 6), "9007199254740993.000001");
   assert.equal(displayAmount("1", 18), "0.000000000000000001");
   assert.equal(displayAmount("0", 18), "0");
+});
+
+test("origin guard detects an uncovered synthetic action and a new multiplexed command", () => {
+  const source = { name:"app/synthetic.ts", text:'"use server"; export async function syntheticAction() {}' };
+  const covered = 'await checkMutation("syntheticAction")';
+  assert.equal(verifyOriginCoverage([source],covered),1);
+  assert.throws(() => verifyOriginCoverage([{...source,text:source.text + " export async function uncoveredAction() {}"}],covered),
+    /Missing \[uncoveredAction\]/);
+  assert.throws(() => verifyOriginCoverage([source,{name:"server/synthetic.ts",
+    text:'export const syntheticCommands = ["covered","uncovered"] as const;'}],'await checkMutation("syntheticAction:covered")'),
+    /Missing \[syntheticAction:uncovered\]/);
+  assert.throws(() => verifyOriginCoverage([source,{name:"app/synthetic/route.ts",
+    text:'export async function POST() {}'}],covered),/Missing \[app\/synthetic\/route.ts:POST\]/);
 });
 
 test("synthetic amount parsing rejects overprecision, scientific notation and overflow", () => {

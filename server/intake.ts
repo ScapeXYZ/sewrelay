@@ -12,7 +12,7 @@ export type OrderDetail = {
   source_evidence: string | null; unresolved_fields: string[] | null;
 };
 export type QuoteDetail = {
-  id: string; reference: string; supplier_reference: string; recipient_reference: string;
+  id: string; reference: string; supplier_id: string; supplier_reference: string; recipient_reference: string;
   revision: number; order_revision: number; currency: string; decimals: number; materials: string; labor: string;
   availability: string; delivery_deadline: Date; source_date: string; valid_from: Date; expires_at: Date;
   source_evidence: string; source_text: string | null; unresolved_fields: string[];
@@ -109,7 +109,7 @@ export async function readOwnerOrder(db: Database, ownerId: string, id: string) 
   );
   if (!order) return null;
   const { rows: quoteHistory } = await db.query<QuoteDetail>(
-    `SELECT q.id, root.reference, s.reference AS supplier_reference, q.recipient_reference, q.revision, q.order_revision,
+    `SELECT q.id, root.reference, q.supplier_id, s.reference AS supplier_reference, q.recipient_reference, q.revision, q.order_revision,
        q.currency, q.decimals::integer, q.materials, q.labor, q.availability, q.delivery_deadline,
        q.source_date::text, q.valid_from, q.expires_at, q.source_evidence, e.raw_text AS source_text, q.unresolved_fields,
        q.evidence_id, e.sha256, e.captured_at

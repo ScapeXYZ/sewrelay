@@ -6,6 +6,9 @@ import { displayAmount } from "../../../../server/intake-input";
 import { readSourcingForSession } from "../../../../server/sourcing";
 import type { SpendingDecision } from "../../../../src/policy";
 import { SourcingForm } from "../../sourcing-form";
+import { saveRecipientAction } from "../../sourcing-action";
+import { ContextFields, MutationForm } from "../../forms";
+import { recipientChain } from "../../../../server/recipients";
 import { ownerSession, stateLabel, Workspace } from "../../workspace";
 
 const reasons: Record<string,string> = {
@@ -16,6 +19,9 @@ const reasons: Record<string,string> = {
   unavailable: "Availability is unconfirmed or unavailable.",
   evidence_integrity_unavailable: "Captured text evidence with an integrity hash is required.",
   current_policy_required: "Save a policy for the current order revision.",
+  recipient_required: "Record the supplier's approved recipient before selecting this quote.",
+  recipient_inactive: "The latest recipient revision is inactive.",
+  recipient_registry_mismatch: "The recorded recipient does not match the supplier, chain or quotation.",
   current_conversion_estimate_required: "A current explicit conversion estimate is required.",
   invalid_input: "The policy inputs are invalid.",
   currency_mismatch: "Currencies or precision cannot be compared with the supplied conversion.",
@@ -57,6 +63,7 @@ function PolicyResult({ decision }: { decision: SpendingDecision | null }) {
 }
 
 const notices: Record<string,string> = {
+  recipient: "Recipient revision saved.",
   "save-policy": "Policy saved. Review the quotation results before proposing a plan.",
   propose: "Sourcing proposal saved. Review the selected terms before confirming.",
   confirm: "Sourcing plan confirmed. The non-financial approval can now be recorded.",
@@ -70,7 +77,8 @@ export default async function SourcingPage({ params, searchParams }: {
   const token = await ownerSession();
   const data = await readSourcingForSession(database(),token,(await params).id);
   if (!data) notFound();
-  const { order, policy, proposal, comparison, approvals, financial } = data;
+  const { order, policy, proposal, comparison, approvals, financial, recipients, review } = data;
+  const suppliers = [...new Map(comparison.filter(item => !item.historical).map(item => [item.quote.supplier_id,item])).values()];
   const selected = proposal && comparison.find(item => item.quote.id === proposal.quote_id && item.quote.revision === proposal.quote_revision);
   const active = policy?.order_revision === order.revision ? policy : null;
   const estimate = active?.terms.conversion;
@@ -85,6 +93,30 @@ export default async function SourcingPage({ params, searchParams }: {
     </div>
     <p className="notice"><strong>Financial execution disabled.</strong> This workspace records sourcing decisions.</p>
     {status && notices[status] && <p className="notice" role="status">{notices[status]}</p>}
+    <section className="panel form-panel" aria-label="Approved recipient registry">
+      <h2>Approved recipient registry</h2>
+      <p>Enter addresses yourself. Format validation and your confirmation note do not establish wallet ownership.</p>
+      {suppliers.length === 0 && <p>Record a supplier quotation before adding a recipient.</p>}
+      {suppliers.map(({quote,recipient}) => <details key={quote.supplier_id}>
+        <summary>{quote.supplier_reference} · {recipient ? `Revision ${recipient.revision} · ${recipient.active ? "Active" : "Inactive"}` : "Recipient required"}</summary>
+        {recipient && <p><code>{recipient.address}</code> · {recipientChain.name} ({recipient.chain_id})</p>}
+        <MutationForm action={saveRecipientAction} button="Save recipient revision">
+          <ContextFields {...formContext()} />
+          <input type="hidden" name="Supplier ID" value={quote.supplier_id} />
+          <input type="hidden" name="Recipient revision" value={recipient?.revision ?? 0} />
+          <div className="form-grid">
+            <label>Chain<select name="Chain ID" defaultValue={recipientChain.id}><option value={recipientChain.id}>{recipientChain.name} ({recipientChain.id})</option></select></label>
+            <label>Status<select name="Recipient status" defaultValue={recipient?.active === false ? "inactive" : "active"}><option value="active">Active</option><option value="inactive">Inactive</option></select></label>
+            <label>Wallet address<input name="Wallet address" required maxLength={42} spellCheck={false} autoComplete="off" /></label>
+            <label>Repeat wallet address<input name="Repeat wallet address" required maxLength={42} spellCheck={false} autoComplete="off" /></label>
+          </div>
+          <label>How you confirmed wallet control<input name="Control confirmation" required maxLength={2000} /></label>
+        </MutationForm>
+        {recipient && <details><summary>Recipient revision history</summary><ul>{recipients.filter(item => item.supplier_id === quote.supplier_id).map(item =>
+          <li key={item.revision}>Revision {item.revision} · {item.active ? "Active" : "Inactive"} · {utc(item.recorded_at)}<br />
+            <code>{item.address}</code><br />{item.control_note}</li>)}</ul></details>}
+      </details>)}
+    </section>
     <section className="panel form-panel" aria-label="Policy configuration">
       <h2>Policy configuration</h2>
       <p>Amounts use {order.currency} with {order.decimals} decimals. {active ? "Active policy version " + active.version + "." : "A current policy is required."}</p>
@@ -152,9 +184,18 @@ export default async function SourcingPage({ params, searchParams }: {
         <PolicyResult decision={selected.result.decision} />
         {order.state === "proposed_plan" && selected.result.eligible && <SourcingForm context={formContext()} command="confirm" button="Confirm sourcing plan"
           save="I confirm this supplier and these sourcing terms."><input type="hidden" name="Proposal ID" value={proposal.id} /></SourcingForm>}
-        {order.state === "awaiting_approval" && selected.result.eligible && !approvals.some(item => item.proposal_id === proposal.id) &&
-          <SourcingForm context={formContext()} command="approve" button="Record non-financial approval"
-            save="I approve this sourcing plan for internal review only."><input type="hidden" name="Proposal ID" value={proposal.id} /></SourcingForm>}
+        {order.state === "awaiting_approval" && review && !approvals.some(item => item.proposal_id === proposal.id) &&
+          <section aria-label="Exact approval review">
+            <h3>Review the exact approval terms</h3>
+            <p>Review digest <code>{review.digest}</code></p>
+            <dl className="details">{Object.entries(review.fields).map(([label,value]) =>
+              <div key={label}><dt>{label}</dt><dd>{value ?? "None"}</dd></div>)}</dl>
+            <SourcingForm context={formContext()} command="approve" button="Record non-financial approval"
+              save="I confirm these exact terms for internal sourcing review.">
+              <input type="hidden" name="Proposal ID" value={proposal.id} />
+              <input type="hidden" name="Reviewed digest" value={review.digest} />
+            </SourcingForm>
+          </section>}
       </> : <p>Select an eligible quotation to start a sourcing proposal.</p>}
       {proposal && <SourcingForm context={formContext()} command="reopen" button="Return to Sourcing"
         save="I understand this supersedes the current proposal and any approval." />}

@@ -1,10 +1,11 @@
-import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { requireOwner } from "./foundation.ts";
 import { readOwnerOrder } from "./intake.ts";
 import { raw, readOrderContext, uuid, whole } from "./intake-input.ts";
 import { integer, ValidationError } from "../src/validation.ts";
 import { compareQuote, financialReview, readPolicyTerms, type SavedPolicy } from "./sourcing-policy.ts";
+import { lockRecipient, recipientHistory, type RecipientRevision } from "./recipients.ts";
+import { buildSourcingReview } from "./sourcing-review.ts";
 
 type Db = Pick<Pool, "query">;
 type Proposal = { id: string; order_revision: number; policy_version: number; quote_id: string; quote_revision: number; state_version: number };
@@ -49,12 +50,20 @@ export async function readSourcingForSession(db: Db, token: unknown, id: string)
     scope,
   );
   const now = await serverTime(db);
+  const recipients = await recipientHistory(db,owner.id,id);
+  const currentRecipients = new Map<string,RecipientRevision>();
+  for (const entry of recipients) if (!currentRecipients.has(entry.supplier_id)) currentRecipients.set(entry.supplier_id,entry);
+  const comparison = [
+    ...record.quotes.map(quote => ({ quote, historical: false, recipient: currentRecipients.get(quote.supplier_id),
+      result: compareQuote(order,quote,policy,now,currentRecipients.get(quote.supplier_id)) })),
+    ...record.quoteHistory.map(quote => ({ quote, historical: true, recipient: currentRecipients.get(quote.supplier_id),
+      result: compareQuote(order,quote,policy,now,currentRecipients.get(quote.supplier_id),true) })),
+  ];
+  const selected = proposal && comparison.find(item => item.quote.id === proposal.quote_id && item.quote.revision === proposal.quote_revision);
+  const review = order.state === "awaiting_approval" && proposal && proposal.policy_version === policy?.version && policy && selected?.recipient ?
+    buildSourcingReview(owner.id,order,selected.quote,policy,selected.recipient,proposal.id,selected.result) : null;
   return {
-    order, policy, proposal, approvals, financial: financialReview(null),
-    comparison: [
-      ...record.quotes.map(quote => ({ quote, historical: false, result: compareQuote(order, quote, policy, now) })),
-      ...record.quoteHistory.map(quote => ({ quote, historical: true, result: compareQuote(order, quote, policy, now, true) })),
-    ],
+    order, policy, proposal, approvals, financial: financialReview(null), recipients, comparison, review,
   };
 }
 
@@ -66,8 +75,8 @@ function reject(message: string): never {
   throw new SourcingRejection(message);
 }
 
-const commands = ["save-policy", "propose", "confirm", "approve", "reopen"] as const;
-type Command = typeof commands[number];
+export const sourcingCommands = ["save-policy", "propose", "confirm", "approve", "reopen"] as const;
+type Command = typeof sourcingCommands[number];
 type Replay = { order_id: string; version?: number; order_revision?: number; terms?: SavedPolicy["terms"];
   quote_id?: string; quote_revision?: number; policy_version?: number; state_version?: number; proposal_id?: string; digest?: string };
 
@@ -90,7 +99,7 @@ export async function mutateSourcingForSession(pool: Pool, token: unknown, form:
     const owner = await requireOwner(db, token);
     const request = readOrderContext(form);
     const command = raw(form, "Sourcing action") as Command;
-    if (!commands.includes(command)) reject("Unknown sourcing action.");
+    if (!sourcingCommands.includes(command)) reject("Unknown sourcing action.");
     if (raw(form, "Owner confirmation") !== "confirmed") reject("Confirm the action before continuing.");
     const scope: Scope = [owner.id,request.orderId];
     const { rows: [row] } = await db.query<{ locked: boolean }>(
@@ -115,7 +124,13 @@ async function apply(db: PoolClient, scope: Scope, record: NonNullable<Awaited<R
   request: ReturnType<typeof readOrderContext>, command: Command, form: FormData) {
   const { order, quotes } = record;
   const policy = await currentPolicy(db,scope);
-  const now = await serverTime(db);
+  async function checkQuote(quote: typeof quotes[number]) {
+    await lockRecipient(db,scope[0],quote.supplier_id);
+    const recipient = (await recipientHistory(db,...scope)).find(entry => entry.supplier_id === quote.supplier_id);
+    const result = compareQuote(order,quote,policy,await serverTime(db),recipient);
+    if (!recipient || !result.eligible) reject("The quotation is ineligible under the current policy or recipient registry.");
+    return { recipient,result };
+  }
   const targets = {
     "save-policy": "sourcing_policies", propose: "sourcing_proposals", confirm: "sourcing_confirmations", approve: "sourcing_approvals",
   } as const;
@@ -167,8 +182,7 @@ async function apply(db: PoolClient, scope: Scope, record: NonNullable<Awaited<R
     if (order.state !== "sourcing" || policy?.version !== policyVersion) reject("A current policy in Sourcing is required.");
     const quote = quotes.find(quote => quote.id === quoteId && quote.revision === quoteRevision);
     if (!quote) reject("The quotation is missing or superseded.");
-    const result = compareQuote(order,quote,policy,now);
-    if (!result.eligible) reject("The quotation is ineligible. Review the comparison and policy reasons.");
+    const { result } = await checkQuote(quote);
     await db.query("INSERT INTO sewrelay.sourcing_proposals(owner_id,order_id,order_revision,quote_id,quote_revision,policy_version,state_version,request_key,decision) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
       [...scope,order.revision,quoteId,quoteRevision,policyVersion,request.version+1,request.key,result.decision]);
     await move(db,scope,request.version,"proposed_plan",request.key);
@@ -186,14 +200,7 @@ async function apply(db: PoolClient, scope: Scope, record: NonNullable<Awaited<R
       proposal.policy_version !== policy?.version) reject("The proposal is superseded by a revised order or policy.");
   const quote = quotes.find(item => item.id === proposal.quote_id && item.revision === proposal.quote_revision);
   if (!quote) reject("The quotation is superseded.");
-  const result = compareQuote(order,quote,policy,now);
-  if (!result.eligible || !result.decision?.metrics) reject("The proposal is ineligible under the current policy.");
-  if (repeated) {
-    const replay = await db.query("SELECT proposal_id FROM sewrelay.current_sourcing_approvals WHERE owner_id=$1 AND order_id=$2 AND proposal_id=$3",
-      [...scope,proposalId]);
-    if (!replay.rowCount) reject("The previous approval is no longer current.");
-    return;
-  }
+  const {recipient,result} = await checkQuote(quote);
   if (command === "confirm") {
     await db.query("INSERT INTO sewrelay.sourcing_confirmations(owner_id,order_id,proposal_id,state_version,request_key) VALUES($1,$2,$3,$4,$5)",
       [...scope,proposalId,request.version+1,request.key]);
@@ -202,18 +209,14 @@ async function apply(db: PoolClient, scope: Scope, record: NonNullable<Awaited<R
   }
 
   if (!policy) throw new ValidationError("Policy","current version required");
-  const nonce = randomUUID();
-  const quoteExpiry = quote.expires_at.getTime();
-  const expiresAt = Math.min(quoteExpiry,quote.delivery_deadline.getTime(),
-    result.estimatedConversion ? policy.terms.conversion!.expiresAt : quoteExpiry);
-  const metrics = result.decision.metrics;
-  const canonical = JSON.stringify([
-    "sewrelay:non-financial-sourcing-approval:v1", scope[0], order.id, order.revision, proposalId,
-    quote.id, quote.revision, quote.recipient_reference, quote.currency, quote.decimals, quote.materials, quote.labor,
-    policy.version, metrics.currency, metrics.decimals, metrics.supplierCost, metrics.fees, metrics.maximumFee,
-    metrics.expenditure, quote.sha256, quoteExpiry, expiresAt, nonce, "financial_execution_disabled",
-  ]);
-  const digest = createHash("sha256").update(canonical,"utf8").digest("hex");
-  await db.query("INSERT INTO sewrelay.sourcing_approvals(owner_id,order_id,proposal_id,nonce,request_key,canonical,digest,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
-    [...scope,proposalId,nonce,request.key,canonical,digest,new Date(expiresAt)]);
+  const review = buildSourcingReview(scope[0],order,quote,policy,recipient,proposalId,result);
+  if (!review || review.digest !== raw(form,"Reviewed digest")) reject("Review changed. Reload and confirm the current approval terms.");
+  if (repeated) {
+    const replay = await db.query("SELECT proposal_id FROM sewrelay.current_sourcing_approvals WHERE owner_id=$1 AND order_id=$2 AND proposal_id=$3",
+      [...scope,proposalId]);
+    if (repeated.digest !== review.digest || !replay.rowCount) reject("The previous approval is no longer current.");
+    return;
+  }
+  await db.query("INSERT INTO sewrelay.sourcing_approvals(owner_id,order_id,proposal_id,nonce,request_key,canonical,digest,expires_at,recipient_id,recipient_revision) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+    [...scope,proposalId,proposalId,request.key,review.canonical,review.digest,new Date(review.expiresAt),recipient.supplier_id,recipient.revision]);
 }

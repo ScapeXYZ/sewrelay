@@ -13,7 +13,8 @@
     "node": ">=24"
   },
   "scripts": {
-    "guard": "node scripts/dependency-guard.mjs",
+    "guard": "node scripts/dependency-guard.mjs && npm run guard:origin",
+    "guard:origin": "node scripts/origin-coverage.mjs",
     "typecheck": "npm run guard && tsc --noEmit",
     "lint": "npm run guard && eslint .",
     "build": "npm run guard && npm run build:core && next build",
