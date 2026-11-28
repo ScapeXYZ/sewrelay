@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { createServer } from "node:net";
-import { setTimeout as pause } from "node:timers/promises";
+import { renderedAction, submitForm, withProduction } from "./production-http.mjs";
 import { before, after, test } from "node:test";
 import { Pool } from "pg";
 import { hashPassword, sessionHash } from "../server/credentials.ts";
@@ -508,76 +505,105 @@ test("synthetic approval revision gate rejects old quote and order revisions whi
   await assert.rejects(transitionForSession(app, token, { orderId:id, expectedVersion:1, target:"settlement_pending",idempotencyKey:key() }), /financial states disabled/);
 });
 
-function renderedAction(html, data, label) {
-  const form = [...html.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/g)].find(([form]) => form.includes(label))?.[0];
-  assert.ok(form, "rendered form " + label);
-  for (const input of form.matchAll(/<input\b[^>]*>/g)) {
-    const tag = input[0];
-    const name = /\bname="(\$ACTION_[^"]+)"/.exec(tag)?.[1];
-    const value = /\bvalue="([^"]*)"/.exec(tag)?.[1] ?? "";
-    if (name) data.set(name, value.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, "&"));
-  }
-  assert.ok([...data.keys()].some(name => name.startsWith("$ACTION_")));
-  return data;
-}
-
-test("production HTTP rejects cross-origin and anonymous mutations and isolates revision pages", async () => {
-  const socket = createServer();
-  await new Promise(resolve => socket.listen(0, "127.0.0.1", resolve));
-  const port = socket.address().port;
-  await new Promise((resolve, reject) => socket.close(error => error ? reject(error) : resolve()));
-  const origin = "http://127.0.0.1:" + port;
-  const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)],
-    { env: { ...process.env, SEWRELAY_DATABASE_URL: appUrl, NEXT_TELEMETRY_DISABLED: "1", SEWRELAY_LOCAL_HTTP: "1" },
-      stdio: ["ignore", "ignore", "ignore"] });
-  try {
-    let loginHtml;
-    for (let i = 0; i < 100; i++) {
-      if (server.exitCode !== null) throw new Error("Production server exited; run npm run build before npm run test:db");
-      const response = await fetch(origin + "/login").catch(() => null);
-      if (response?.ok) {
-        loginHtml = await response.text();
-        break;
-      }
-      await pause(100);
+test("production HTTP rejects cross-origin mutations and isolates revision pages", async t => {
+  await withProduction(appUrl, async ({ origin, loginHtml }) => {
+    const external = "https://synthetic-cross-origin.example.invalid";
+    const owner = owners[0];
+    const scopedTables = ["sessions", "orders", "order_revisions", "events", "suppliers", "quotations", "quote_revisions", "quotation_evidence", "approvals"];
+    async function snapshot() {
+      return Promise.all(scopedTables.map(async table => (await app.query(
+        "SELECT to_jsonb(row)::text AS record FROM sewrelay." + table +
+        " row WHERE owner_id=$1 ORDER BY record", [owner])).rows));
     }
-    assert.ok(loginHtml, "production login page available");
+    async function formAt(path, fields, label, cookie) {
+      const response = await fetch(origin + path, { headers: { cookie }, redirect: "manual" });
+      assert.equal(response.status, 200);
+      return renderedAction(await response.text(), fields, label);
+    }
+    async function checkMutation(label, path, form, cookie, verify) {
+      await t.test(label, async subtest => {
+        const before = await snapshot();
+        const denied = await submitForm(origin, path, form, external, cookie);
+        await denied.arrayBuffer();
+        assert.ok(denied.status >= 400, "framework rejected cross-origin action, got " + denied.status);
+        assert.equal(denied.headers.getSetCookie().length, 0);
+        assert.deepEqual(await snapshot(), before);
+        const permitted = await submitForm(origin, path, form, origin, cookie);
+        await permitted.arrayBuffer();
+        assert.equal(permitted.status, 303);
+        await verify(permitted);
+        subtest.diagnostic("cross-origin HTTP " + denied.status + ", same-origin HTTP " + permitted.status);
+      });
+    }
+
     const login = renderedAction(loginHtml, new FormData(), "Sign in");
     login.set("email", emails[0]);
     login.set("password", password);
-    const loggedIn = await fetch(origin + "/login", { method: "POST", headers: { origin }, body: login, redirect: "manual" });
-    const setCookie = loggedIn.headers.getSetCookie().find(value => value.startsWith("sewrelay_session="));
-    assert.ok(setCookie, "login set a session cookie");
-    for (const attribute of [/;\s*Secure(?:;|$)/i, /;\s*HttpOnly(?:;|$)/i, /;\s*SameSite=Lax(?:;|$)/i, /;\s*Max-Age=86400(?:;|$)/i]) {
-      assert.ok(attribute.test(setCookie), "required cookie attribute " + attribute);
-    }
-    const cookie = setCookie.split(";")[0];
-    const orderPage = await fetch(origin + "/orders/new", { headers: { cookie }, redirect: "manual" });
-    assert.equal(orderPage.status, 200);
-    const html = await orderPage.text();
-    const malicious = renderedAction(html, orderForm(), "Create order");
-    const ref = malicious.get("Order identifier");
-    const post = (form, requestOrigin, session) => fetch(origin + "/orders/new", {
-      method: "POST", body: form, redirect: "manual", headers: { origin: requestOrigin, ...(session ? { cookie: session } : {}) },
+    let cookie;
+    await checkMutation("login", "/login", login, undefined, async response => {
+      const setCookie = response.headers.getSetCookie().find(value => value.startsWith("sewrelay_session="));
+      assert.ok(setCookie, "login set a session cookie");
+      for (const attribute of [/;\s*Secure(?:;|$)/i, /;\s*HttpOnly(?:;|$)/i, /;\s*SameSite=Lax(?:;|$)/i, /;\s*Max-Age=86400(?:;|$)/i]) {
+        assert.ok(attribute.test(setCookie), "required cookie attribute " + attribute);
+      }
+      cookie = setCookie.split(";")[0];
+      assert.equal((await currentOwner(app, cookie.slice("sewrelay_session=".length))).id, owner);
     });
-    const count = async () => (await app.query("SELECT id FROM sewrelay.orders WHERE owner_id=$1 AND reference=$2", [owners[0],ref])).rowCount;
-    const denied = await post(malicious, "https://synthetic-cross-origin.example.invalid", cookie);
-    assert.ok(denied.status >= 400, "framework rejected cross-origin action, got " + denied.status);
-    assert.equal(await count(), 0);
-    const anonymous = await post(malicious, origin);
+    assert.ok(cookie);
+    const order = await formAt("/orders/new", orderForm(), "Create order", cookie);
+    const reference = order.get("Order identifier");
+    const beforeAnonymous = await snapshot();
+    const anonymous = await submitForm(origin, "/orders/new", order);
     assert.equal(anonymous.status, 303);
     assert.equal(anonymous.headers.get("location"), "/login");
-    assert.equal(await count(), 0);
-    const permitted = await post(malicious, origin, cookie);
-    assert.equal(permitted.status, 303);
-    assert.equal(await count(), 1);
+    assert.deepEqual(await snapshot(), beforeAnonymous);
 
-    const id = await sourceForTest();
-    const { quoteId } = await recordQuoteForSession(app, token, quoteForm(id));
-    for (const [path, heading] of [
-      ["/orders/" + id + "?edit=order", "Revise order"],
-      ["/orders/" + id + "/quotation?edit=" + quoteId, "Revise quotation"],
-    ]) {
+    let id;
+    await checkMutation("create order", "/orders/new", order, cookie, async () => {
+      const { rows } = await app.query("SELECT id FROM sewrelay.orders WHERE owner_id=$1 AND reference=$2", [owner, reference]);
+      assert.equal(rows.length, 1);
+      id = rows[0].id;
+    });
+    assert.ok(id);
+    const detail = "/orders/" + id;
+    const confirm = await formAt(detail, contextForm(id), "Confirm intake and start sourcing", cookie);
+    await checkMutation("confirm intake", detail, confirm, cookie, async () => {
+      assert.equal((await readOrderForSession(app, token, id)).order.state, "sourcing");
+      const { rows } = await app.query("SELECT next_state FROM sewrelay.events WHERE owner_id=$1 AND order_id=$2", [owner, id]);
+      assert.deepEqual(rows, [{ next_state: "sourcing" }]);
+    });
+
+    const quote = await formAt(detail + "/quotation", quoteForm(id), "Save manual quotation", cookie);
+    quote.set("Forwarded quotation", "Synthetic HTTP evidence");
+    let quoteId;
+    await checkMutation("record quotation", detail + "/quotation", quote, cookie, async () => {
+      const { quotes } = await readOrderForSession(app, token, id);
+      assert.equal(quotes.length, 1);
+      assert.ok(quotes[0].evidence_id);
+      quoteId = quotes[0].id;
+    });
+    assert.ok(quoteId);
+
+    const reviseOrderPath = detail + "?edit=order";
+    const revisedOrder = await formAt(reviseOrderPath, orderEdit(order, id, 1, 1), "Save order revision", cookie);
+    revisedOrder.set("Revenue", "130");
+    await checkMutation("revise order", reviseOrderPath, revisedOrder, cookie, async () => {
+      const { order, orderHistory } = await readOrderForSession(app, token, id);
+      assert.equal(order.revision, 2);
+      assert.equal(order.revenue, "130000000");
+      assert.deepEqual(orderHistory.map(previous => previous.revision), [1]);
+    });
+    const reviseQuotePath = detail + "/quotation?edit=" + quoteId;
+    const revisedQuote = await formAt(reviseQuotePath, quoteEdit(quote, id, quoteId, 2), "Save quotation revision", cookie);
+    revisedQuote.set("Materials", "25");
+    await checkMutation("revise quotation", reviseQuotePath, revisedQuote, cookie, async () => {
+      const { quotes: [current], quoteHistory } = await readOrderForSession(app, token, id);
+      assert.equal(current.revision, 2);
+      assert.equal(current.order_revision, 2);
+      assert.equal(current.materials, "25000000000000000000");
+      assert.deepEqual(quoteHistory.map(previous => previous.revision), [1]);
+    });
+    for (const [path, heading] of [[reviseOrderPath, "Revise order"], [reviseQuotePath, "Revise quotation"]]) {
       const allowed = await fetch(origin + path, { headers: { cookie } });
       assert.equal(allowed.status, 200);
       assert.ok((await allowed.text()).includes(heading));
@@ -592,13 +618,13 @@ test("production HTTP rejects cross-origin and anonymous mutations and isolates 
       assert.ok(other.status === 404 || /NEXT_HTTP_ERROR_FALLBACK;404|This page could not be found/.test(otherBody));
       assert.ok(!otherBody.includes(heading));
     }
-  } finally {
-    if (server.exitCode === null) {
-      const exited = once(server, "exit");
-      server.kill();
-      await exited;
-    }
-  }
+    const logout = await formAt("/", new FormData(), "Sign out", cookie);
+    await checkMutation("logout", "/", logout, cookie, async response => {
+      assert.equal(response.headers.get("location"), "/login");
+      assert.equal(await currentOwner(app, cookie.slice("sewrelay_session=".length)), null);
+      assert.ok(response.headers.getSetCookie().some(value => value.startsWith("sewrelay_session=;")));
+    });
+  });
 });
 
 test("synthetic concurrent confirmations preserve one version and one event", async () => {

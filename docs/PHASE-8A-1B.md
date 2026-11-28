@@ -107,3 +107,76 @@ try {
 ```
 
 The integration command launches the built app on a temporary loopback port and writes synthetic rows to the disposable database. It does not need any external service.
+
+## Final acceptance evidence
+
+The full production HTTP suite exercised all seven Server Actions. Each test submits the actual server-rendered form with synthetic inputs, snapshots owner-scoped records before posting, verifies rejection leaves those records and the session unchanged, then submits the same form from the same origin and verifies its intended effect. Login starts without a session. Every other mutation is tested with a valid session cookie. Next.js origin configuration is unchanged. [HTTP integration tests](../test/postgres.integration.mjs)
+
+| Action | Cross-origin | Same-origin control |
+| --- | --- | --- |
+| Login | HTTP 500, no cookie or new session | HTTP 303, Secure cookie and authenticated session |
+| Logout | HTTP 500, session preserved | HTTP 303, session revoked and cookie cleared |
+| Create order | HTTP 500, no new order | HTTP 303, one order created |
+| Confirm intake | HTTP 500, state and event history unchanged | HTTP 303, Sourcing and one event |
+| Record quotation | HTTP 500, no supplier, quotation or evidence added | HTTP 303, quotation and evidence linked |
+| Revise order | HTTP 500, no new revision | HTTP 303, revision 2 and revision 1 retained |
+| Revise quotation | HTTP 500, no new revision or evidence | HTTP 303, quotation revision 2 bound to order revision 2 |
+
+### Before-and-after regression on PostgreSQL 16.16
+
+The tests ran from two detached worktrees outside the project with separate disposable databases. The pre-fix checkout was `b7c41e15f1a88dba3ec74e67e010350ee84b3c79` with migrations 001–003 and database `sewrelay_regression_pre`. The corrected checkout and acceptance baseline was `0929efddbf5529e0d5f5a4426db688ce1e65d151` with migrations 001–004 and database `sewrelay_regression_post`. Each database used the existing isolated loopback PostgreSQL server with separate schema-owner and restricted app logins. The same two test files were copied into both worktrees. No application or migration source was changed in either worktree.
+
+| Probe | Pre-fix checkout | Corrected checkout |
+| --- | --- | --- |
+| Exact raw text | Failed. Stored text lost leading space and tab and trailing newline and space. | Passed. Full Unicode, tabs and mixed line endings matched the input. |
+| Separate immutable evidence | Failed. PostgreSQL returned no evidence relation. | Passed. The owner, order and quote linked correctly, the independent SHA-256 matched, and the restricted role could not update, delete or truncate evidence. |
+| Immutable revisions and superseded approval | Failed. PostgreSQL returned no order-revision table, quote-revision table or revision gate. | Passed. Both histories preserved revision 1. A material quote revision excluded the earlier approval, and a later material order revision excluded the newer approval. Both historical approvals remained stored. |
+| Legacy v2 order-revision binding | Passed. The order revision changed the digest. v2 rejected an added quotation revision field. | Passed. Legacy v2 behavior was preserved. |
+| Digest binds both revisions | Failed. The revision-aware builder was absent. | Passed. Changing either revision alone changed the v3 digest. |
+| Secure cookie with `SEWRELAY_LOCAL_HTTP=1` | Failed. A successful production login omitted the Secure attribute. | Passed. A successful production login set Secure with the same environment flag. |
+| Original five actions across origins | Passed. Login, logout, create order, confirm intake and record quotation each returned HTTP 500 cross-origin and HTTP 303 same-origin. Rejections changed no scoped rows and set no cookies. | Passed with the same observed results. The final integration suite separately exercised both revision actions. |
+
+Actual exit codes were **1** on the pre-fix probe (2 passed, 5 failed) and **0** on the corrected probe (7 passed, 0 failed). Both lockfile installs and both production builds exited **0**.
+
+Commands used, with local scratch paths represented by variables. Before the per-worktree loop, create the two empty databases on the isolated cluster as the schema owner or have the cluster admin create them with the schema owner as database owner. Use the role setup under [Reproduce locally](#reproduce-locally) and keep the URLs private.
+
+```powershell
+git worktree add --detach "$scratch/pre" b7c41e15f1a88dba3ec74e67e010350ee84b3c79
+git worktree add --detach "$scratch/post" 0929efddbf5529e0d5f5a4426db688ce1e65d151
+# From the main workspace, copy the same test probe into each worktree.
+foreach ($side in @('pre', 'post')) {
+  Copy-Item test/acceptance-regression.mjs,test/production-http.mjs -Destination "$scratch/$side/test"
+}
+
+# In each worktree, use its own database name and apply only its checked-out migrations.
+# Set $db to sewrelay_regression_pre or sewrelay_regression_post as appropriate.
+foreach ($migration in (Get-ChildItem db/migrations/*.sql | Sort-Object Name)) {
+  psql -X -q -h 127.0.0.1 -p 55483 -U sewrelay_test_admin -d $db -W -v ON_ERROR_STOP=1 -f $migration.FullName
+  if ($LASTEXITCODE -ne 0) { throw "Migration failed" }
+}
+npm.cmd ci --ignore-scripts --registry=https://registry.npmjs.org
+$env:NEXT_TELEMETRY_DISABLED = '1'
+npm.cmd run build
+# Set both SEWRELAY_TEST_*_URL values privately for the current $db.
+node --test test/acceptance-regression.mjs
+```
+
+The final working-tree checks exited **0**. `npm.cmd test` passed **45**, `npm.cmd run test:db` passed **111**, including all 81 state pairs and the seven HTTP mutation subtests. The dependency guard checked 170 lockfile entries and the installed tree. Typecheck, lint, production build and Git diff checks passed. npm audit against the official registry reported zero known vulnerabilities. Gitleaks 8.30.1 reported no findings in staged changes.
+
+### Dependency version record
+
+The lockfile is authoritative for dependency installation. A comparison of `package.json`, the lockfile root declarations, each lockfile package entry and each installed package manifest exited 0. Node runtime `24.14.1` matches [.nvmrc](../.nvmrc). npm `11.18.0` was the global installation tool. Both are outside the project dependency lockfile.
+
+| Kind | Package | Declared | Locked | Installed |
+| --- | --- | --- | --- | --- |
+| Runtime package | next | 16.4.6 | 16.4.6 | 16.4.6 |
+| Runtime package | pg | 8.23.1 | 8.23.1 | 8.23.1 |
+| Runtime package | react | 19.3.1 | 19.3.1 | 19.3.1 |
+| Runtime package | react-dom | 19.3.1 | 19.3.1 | 19.3.1 |
+| TypeScript declarations | @types/node | 24.10.0 | 24.10.0 | 24.10.0 |
+| TypeScript declarations | @types/pg | 8.23.1 | 8.23.1 | 8.23.1 |
+| TypeScript declarations | @types/react | 19.3.3 | 19.3.3 | 19.3.3 |
+| TypeScript declarations | @types/react-dom | 19.3.0 | 19.3.0 | 19.3.0 |
+| Toolchain | @typescript-eslint/parser | 8.74.0 | 8.74.0 | 8.74.0 |
+| Toolchain | eslint | 10.16.0 | 10.16.0 | 10.16.0 |
+| Toolchain | typescript | 5.9.3 | 5.9.3 | 5.9.3 |
