@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildApprovalDigest, evaluateSpending, parseOrder, parseSupplierQuote, ValidationError } from "../dist/index.js";
+import { buildApprovalDigest as digest, convertAtomic, evaluateSpending, parseOrder, parseSupplierQuote, ValidationError } from "../dist/index.js";
 
 // All names, amounts, dates, recipients and references in these fixtures are synthetic.
 const now = 1_800_000_000_000;
@@ -9,6 +9,7 @@ const order = {
   revision: 1,
   specification: [{ description: "Synthetic parts", quantity: 2, unit: "piece" }],
   currency: "USD",
+  decimals: 2,
   customerRevenue: "2000",
   deliveryDeadline: now + 4000,
   sourceEvidence: "synthetic/order",
@@ -20,6 +21,7 @@ const quote = {
   orderRevision: 1,
   recipient: "synthetic-supplier",
   currency: "USD",
+  decimals: 2,
   materialsCost: "500",
   laborCost: "200",
   availability: "available",
@@ -32,6 +34,7 @@ const quote = {
 const configuration = {
   version: "synthetic-policy-v1",
   currency: "USD",
+  decimals: 2,
   minimumMarginBps: 5000,
   maximumExpenditure: "1000",
   approvedSpendingCap: "900",
@@ -49,11 +52,14 @@ const approval = {
   orderId: order.id,
   orderRevision: order.revision,
   supplierQuoteId: quote.id,
-  recipient: quote.recipient,
+  recipient: syntheticAddress(9),
+  chainId: 1,
   currency: "USD",
   assetReference: "synthetic-usd",
   approvedPaymentAmount: "700",
   maximumFee: "50",
+  feeAssetReference: "synthetic-fee",
+  approvalNonce: "synthetic-nonce",
   policyVersion: configuration.version,
   expiresAt: now + 500,
   executionConstraints: {
@@ -62,6 +68,20 @@ const approval = {
     quoteExpiresAt: quote.expiresAt,
   },
 };
+
+function syntheticAddress(id) {
+  return "0x" + id.toString(16).padStart(40, "0");
+}
+
+const config = {
+  chainId: 1,
+  assets: [
+    { reference: "synthetic-usd", currency: "USD", decimals: 6, address: syntheticAddress(1) },
+    { reference: "synthetic-fee", currency: "USDT", decimals: 18, address: syntheticAddress(2) },
+    { reference: "synthetic-alt", currency: "USD", decimals: 6, address: syntheticAddress(3) },
+  ],
+};
+const buildApprovalDigest = (input, configuration = config) => digest(input, configuration);
 
 function reason(input, expected) {
   const result = evaluateSpending(input);
@@ -131,7 +151,7 @@ test("synthetic valid decision reports exact profit and expenditure", () => {
   const result = evaluateSpending(policy);
   assert.equal(result.approved, true);
   assert.deepEqual(result.metrics, {
-    policyVersion: configuration.version, currency: "USD", revenue: "2000", supplierCost: "700",
+    policyVersion: configuration.version, currency: "USD", decimals: 2, revenue: "2000", supplierCost: "700",
     additionalProductionCosts: "100", fees: "25", expenditure: "825", profit: "1175",
     marginBps: "5875", maximumExpenditure: "1000", approvedSpendingCap: "900", maximumFee: "50",
   });
@@ -151,7 +171,7 @@ test("synthetic values greater than safe integer range calculate exactly as stri
 
 test("synthetic currency mismatch requires positive directed conversion", () => {
   const mixed = { ...policy, quote: { ...quote, currency: "NGN", materialsCost: "701", laborCost: "0" } };
-  const rate = { from: "NGN", to: "USD", numerator: "1", denominator: "2" };
+  const rate = { from: "NGN", to: "USD", fromDecimals: 2, toDecimals: 2, numerator: "1", denominator: "2" };
   reason(mixed, "currency_mismatch");
   reason({ ...mixed, conversion: { ...rate, from: "USDT" } }, "currency_mismatch");
   reason({ ...mixed, conversion: { ...rate, denominator: "0" } }, "invalid_input");
@@ -200,7 +220,7 @@ test("synthetic equivalent canonical inputs have a stable versioned digest", () 
   });
   assert.equal(first.canonical, second.canonical);
   assert.equal(first.digest, second.digest);
-  assert.equal(first.payload.version, "sewrelay:supplier-payment-approval:v1");
+  assert.equal(first.payload.version, "sewrelay:supplier-payment-approval:v2");
   assert.match(first.digest, /^[0-9a-f]{64}$/);
 });
 
@@ -209,7 +229,8 @@ test("each synthetic material approval field changes the digest", () => {
   const assertChanged = (fields) => assert.notEqual(buildApprovalDigest({ ...approval, ...fields }).digest, original);
   for (const [field, value] of Object.entries({
     orderId: "synthetic-order-2", orderRevision: 2, supplierQuoteId: "synthetic-quote-2",
-    recipient: "synthetic-recipient-2", currency: "NGN", assetReference: "synthetic-asset-2",
+    recipient: syntheticAddress(8), assetReference: "synthetic-alt", feeAssetReference: "synthetic-alt",
+    approvalNonce: "synthetic-other-nonce",
     approvedPaymentAmount: "701", maximumFee: "51", policyVersion: "synthetic-policy-v2",
     expiresAt: now + 501,
   })) {
@@ -226,4 +247,58 @@ test("synthetic zero payment, incomplete approval and expiry after quote are rej
   assert.throws(() => buildApprovalDigest({ ...approval, approvedPaymentAmount: "0" }), ValidationError);
   assert.throws(() => buildApprovalDigest({ ...approval, policyVersion: undefined }), ValidationError);
   assert.throws(() => buildApprovalDigest({ ...approval, expiresAt: quote.expiresAt + 1 }), ValidationError);
+});
+
+test("synthetic chain and each configured asset field bind independently", () => {
+  const original = buildApprovalDigest(approval).digest;
+  assert.notEqual(buildApprovalDigest({ ...approval, chainId: 2 }, { ...config, chainId: 2 }).digest, original);
+  assert.throws(() => buildApprovalDigest({ ...approval, chainId: 2 }), ValidationError);
+  assert.throws(() => buildApprovalDigest(approval, { ...config, assets: [] }), ValidationError);
+  for (const [index, fields] of [
+    [0, { address: syntheticAddress(7) }], [0, { decimals: 18 }],
+    [1, { address: syntheticAddress(7) }], [1, { decimals: 6 }], [1, { currency: "NGN" }],
+  ]) {
+    const assets = config.assets.map((entry, position) => position === index ? { ...entry, ...fields } : entry);
+    assert.notEqual(buildApprovalDigest(approval, { ...config, assets }).digest, original);
+  }
+  const changedCurrency = config.assets.map((asset, i) => i === 0 ? { ...asset, currency: "NGN" } : asset);
+  assert.notEqual(buildApprovalDigest({ ...approval, currency: "NGN" }, { ...config, assets: changedCurrency }).digest, original);
+  assert.throws(() => buildApprovalDigest({ ...approval, currency: "NGN" }), ValidationError);
+  assert.equal(buildApprovalDigest(approval, { ...config, assets: [...config.assets].reverse() }).digest, original);
+});
+
+test("synthetic own __proto__ from JSON fails closed", () => {
+  const hostile = JSON.parse(JSON.stringify(order).replace(/^\{/, '{"__proto__":{"polluted":true},'));
+  assert.equal(Object.hasOwn(hostile, "__proto__"), true);
+  assert.throws(() => parseOrder(hostile), ValidationError);
+  reason({ ...policy, order: hostile }, "invalid_input");
+});
+
+test("synthetic precision mismatch and missing conversion fail closed", () => {
+  reason({ ...policy, quote: { ...quote, decimals: 18 } }, "currency_mismatch");
+  reason({ ...policy, configuration: { ...configuration, decimals: 18 } }, "currency_mismatch");
+  reason({ ...policy, quote: { ...quote, currency: "CNGN" }, conversion: undefined }, "invalid_input");
+  assert.throws(() => parseOrder({ ...order, decimals: 6.5 }), ValidationError);
+  assert.throws(() => parseOrder({ ...order, decimals: 256 }), ValidationError);
+  assert.throws(() => parseOrder({ ...order, customerRevenue: "9".repeat(79) }), ValidationError);
+  assert.throws(() => parseOrder({ ...order, customerRevenue: 1.25 }), ValidationError);
+});
+
+test("synthetic 6-to-18 and 18-to-6 conversion rounds conservatively", () => {
+  const upward = { from: "USDT", to: "CNGN", fromDecimals: 6, toDecimals: 18, numerator: "1", denominator: "3" };
+  const downward = { from: "CNGN", to: "USDT", fromDecimals: 18, toDecimals: 6, numerator: "1", denominator: "1" };
+  assert.equal(convertAtomic({ amount: "1", rate: upward, direction: "outgoing" }), "333333333334");
+  assert.equal(convertAtomic({ amount: "1", rate: upward, direction: "incoming" }), "333333333333");
+  assert.equal(convertAtomic({ amount: "1000000000001", rate: downward, direction: "outgoing" }), "2");
+  assert.equal(convertAtomic({ amount: "1000000000001", rate: downward, direction: "incoming" }), "1");
+  assert.equal(convertAtomic({ amount: "1000000000000", rate: downward, direction: "outgoing" }), "1");
+  const evaluated = evaluateSpending({
+    ...policy,
+    order: { ...order, currency: "USDT", decimals: 6 },
+    quote: { ...quote, currency: "CNGN", decimals: 18, materialsCost: "1000000000001", laborCost: "0" },
+    configuration: { ...configuration, currency: "USDT", decimals: 6 },
+    conversion: downward,
+  });
+  assert.equal(evaluated.approved, true);
+  assert.equal(evaluated.metrics.supplierCost, "2");
 });

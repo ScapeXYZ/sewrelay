@@ -2,6 +2,12 @@
 
 This private Node.js library contains schema validation, deterministic spending evaluation and an approval digest. Phase 7B remains locked. All fixtures are synthetic and carry zero pilot or traction credit.
 
+## Phase 8A.1 acceptance correction
+
+The launch contract below is historical. The corrected order, quote and policy configuration require explicit integer `decimals` (0–255). Atomic amounts remain bounded canonical integer strings and arithmetic uses BigInt. A conversion rate now requires `fromDecimals` and `toDecimals`. Its rational expresses destination **whole units per source whole unit**, so the atomic conversion is `amount × numerator × 10^toDecimals / (denominator × 10^fromDecimals)`. Policy converts outgoing supplier cost upward. The standalone `convertAtomic` requires an explicit direction and rounds incoming proceeds downward. Policy revenue already arrives denominated in order currency. The caller supplies time and validated data, including authoritative conversion provenance.
+
+`buildApprovalDigest(input, configuration)` now requires matching configured chain ID and a validated asset allowlist. It binds the chain, full payment and fee asset tuples, canonical recipient address, atomic principal and maximum fee, order/revision, quotation, policy version, unique approval nonce, approval expiry and existing execution constraints including quote expiry. Canonical bytes come from a fixed-order JSON array and SHA-256. The domain marker is `sewrelay:supplier-payment-approval:v2`. Re-approval is required for v1 records. No digest is reinterpreted. Nonce uniqueness and quote, recipient and human-approval authenticity are responsibilities of the calling system.
+
 ## Data and policy contract
 
 - `parseOrder` and `parseSupplierQuote` accept plain data objects, validate their exact shapes and return projected snapshots. They throw `ValidationError` for malformed or unsupported data. Required fields cannot be inherited or provided by accessors. Unexpected fields, proxies and sparse lists are rejected. Descriptions and evidence references remain untrusted data. Parse at the structured data boundary and keep the original forwarded material separate.

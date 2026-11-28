@@ -4,6 +4,7 @@ import {
 } from "./validation.js";
 
 export const currency = choice(["USD", "NGN", "USDT", "CNGN"]);
+export const decimals = integer(0, 255);
 const availability = choice(["available", "unavailable", "unknown"]);
 
 const specificationItem = object({
@@ -17,6 +18,7 @@ const order = object({
   revision: integer(1),
   specification: list(specificationItem, 1),
   currency,
+  decimals,
   customerRevenue: positiveMoney,
   deliveryDeadline: timestamp,
   sourceEvidence: reference,
@@ -29,6 +31,7 @@ const supplierQuote = object({
   orderRevision: integer(1),
   recipient: reference,
   currency,
+  decimals,
   materialsCost: money,
   laborCost: money,
   availability,

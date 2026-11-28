@@ -1,4 +1,4 @@
-import { currency, parseOrder, parseSupplierQuote } from "./schemas.js";
+import { currency, decimals, parseOrder, parseSupplierQuote } from "./schemas.js";
 import {
   integer, money, object, positiveMoney, reference, timestamp, ValidationError,
 } from "./validation.js";
@@ -7,6 +7,7 @@ const basisPoints = 10_000n;
 const policyConfig = object({
   version: reference,
   currency,
+  decimals,
   minimumMarginBps: integer(0, 10_000),
   maximumExpenditure: money,
   approvedSpendingCap: money,
@@ -17,6 +18,8 @@ const policyConfig = object({
 const conversion = object({
   from: currency,
   to: currency,
+  fromDecimals: decimals,
+  toDecimals: decimals,
   numerator: positiveMoney,
   denominator: positiveMoney,
 });
@@ -49,6 +52,7 @@ type Reason = { code: ReasonCode; path?: string; detail?: string };
 type Metrics = {
   policyVersion: string;
   currency: ReturnType<typeof currency>;
+  decimals: number;
   revenue: string;
   supplierCost: string;
   additionalProductionCosts: string;
@@ -85,7 +89,9 @@ function evaluate({
   const validConversion = sameCurrency
     ? rate === null
     : rate !== null && rate.from === quote.currency && rate.to === order.currency;
-  if (configuration.currency !== order.currency || !validConversion) {
+  if (configuration.currency !== order.currency || configuration.decimals !== order.decimals ||
+      (sameCurrency && quote.decimals !== order.decimals) || !validConversion ||
+      (rate !== null && (rate.fromDecimals !== quote.decimals || rate.toDecimals !== order.decimals))) {
     return { approved: false, reasons: [{ code: "currency_mismatch" }] };
   }
 
@@ -107,8 +113,7 @@ function evaluate({
   const quotedCost = BigInt(quote.materialsCost) + BigInt(quote.laborCost);
   let supplierCost = quotedCost;
   if (rate !== null) {
-    const denominator = BigInt(rate.denominator);
-    supplierCost = (quotedCost * BigInt(rate.numerator) + denominator - 1n) / denominator;
+    supplierCost = convert(quotedCost, rate, "outgoing");
   }
   const fee = BigInt(fees);
   const expenditure = supplierCost + BigInt(additionalProductionCosts) + fee;
@@ -132,6 +137,7 @@ function evaluate({
   const metrics = {
     policyVersion: configuration.version,
     currency: order.currency,
+    decimals: order.decimals,
     revenue: order.customerRevenue,
     supplierCost: supplierCost.toString(),
     additionalProductionCosts,
@@ -144,4 +150,26 @@ function evaluate({
     maximumFee: configuration.maximumFee,
   };
   return reasons.length ? { approved: false, reasons, metrics } : { approved: true, reasons: [], metrics };
+}
+
+function convert(amount: bigint, rate: ReturnType<typeof conversion>, direction: "outgoing" | "incoming") {
+  const numerator = amount * BigInt(rate.numerator) * 10n ** BigInt(rate.toDecimals);
+  const denominator = BigInt(rate.denominator) * 10n ** BigInt(rate.fromDecimals);
+  return (numerator + (direction === "outgoing" ? denominator - 1n : 0n)) / denominator;
+}
+
+const conversionInput = object({
+  amount: money,
+  rate: conversion,
+  direction(value, path) {
+    if (value !== "outgoing" && value !== "incoming") {
+      throw new ValidationError(path, "expected outgoing or incoming");
+    }
+    return value;
+  },
+});
+
+export function convertAtomic(input: unknown): string {
+  const { amount, rate, direction } = conversionInput(input, "conversion");
+  return convert(BigInt(amount), rate, direction).toString();
 }
