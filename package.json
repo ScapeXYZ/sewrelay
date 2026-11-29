@@ -19,7 +19,7 @@
     "lint": "npm run guard && eslint .",
     "build": "npm run guard && npm run build:core && next build",
     "build:core": "tsc -p tsconfig.lib.json",
-    "test": "npm run guard && npm run build:core && node --test test/core.test.mjs test/foundation.test.mjs",
+    "test": "npm run guard && npm run build:core && node --test test/core.test.mjs test/foundation.test.mjs test/extraction.test.mjs",
     "test:db": "npm run guard && node --test test/postgres.integration.mjs",
     "dev": "npm run guard && next dev --hostname 127.0.0.1",
     "start": "npm run guard && next start --hostname 127.0.0.1",

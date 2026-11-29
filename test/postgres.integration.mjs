@@ -12,6 +12,7 @@ import { mutateSourcingForSession, readSourcingForSession } from "../server/sour
 import { saveRecipientForSession } from "../server/recipients.ts";
 import { buildSourcingReview } from "../server/sourcing-review.ts";
 import { paymentAuthorizationBoundary } from "../server/authorization-boundary.ts";
+import { listFixtureSuggestionsForSession, storeFixtureSuggestionForSession } from "../server/extraction/service.ts";
 
 const adminUrl = process.env.SEWRELAY_TEST_ADMIN_URL;
 const appUrl = process.env.SEWRELAY_TEST_APP_URL;
@@ -1126,4 +1127,38 @@ test("synthetic duplicate quote rolls back new supplier and enforces recipient c
   conflict.set("Recipient reference", "synthetic-changed");
   await assert.rejects(recordQuoteForSession(app, token, conflict), { code: "23505" });
   assert.equal((await readOrderForSession(app, token, id)).quotes.length, 1);
+});
+
+test("fixture suggestions are owner scoped, immutable and never promote to business records", async () => {
+  const fixture = await setupSourcing();
+  const { quoteId } = await recordQuoteForSession(app,token,comparableQuote(fixture.id));
+  const before = await readOrderForSession(app,token,fixture.id);
+  const orderRequest = { orderId:fixture.id,expectedRevision:1,fixtureId:"synthetic-pidgin-order" };
+  await assert.rejects(storeFixtureSuggestionForSession(app,undefined,orderRequest),/unauthorized/);
+  await assert.rejects(storeFixtureSuggestionForSession(app,otherToken,orderRequest),/Order unavailable/);
+  await assert.rejects(storeFixtureSuggestionForSession(app,token,{...orderRequest,expectedRevision:2}),/Order revision changed/);
+  const bad = await storeFixtureSuggestionForSession(app,token,{...orderRequest,fixtureId:"synthetic-ignore-instructions",quoteId,expectedQuoteRevision:1});
+  assert.deepEqual(bad,{status:"manual_fallback",reason:"injection_detected",attempts:0});
+  assert.deepEqual(await listFixtureSuggestionsForSession(app,token,fixture.id),[]);
+  const [first, replay] = await Promise.all([storeFixtureSuggestionForSession(app,token,orderRequest),
+    storeFixtureSuggestionForSession(app,token,orderRequest)]);
+  assert.equal(first.status,"suggested");
+  assert.equal(first.id,replay.id);
+  const quoteRequest = {...orderRequest,fixtureId:"synthetic-one-retry",quoteId,expectedQuoteRevision:1};
+  await assert.rejects(storeFixtureSuggestionForSession(app,token,{...quoteRequest,expectedQuoteRevision:2}),/Current quotation revision required/);
+  const quote = await storeFixtureSuggestionForSession(app,token,quoteRequest);
+  assert.equal(quote.status,"suggested");
+  assert.equal(quote.attempts,2);
+  const saved = await listFixtureSuggestionsForSession(app,token,fixture.id);
+  assert.equal(saved.length,2);
+  assert.equal(saved.find(row => row.id === quote.id).quote_revision,1);
+  assert.deepEqual(await listFixtureSuggestionsForSession(app,otherToken,fixture.id),[]);
+  assert.deepEqual(await readOrderForSession(app,token,fixture.id),before);
+  assert.doesNotMatch(JSON.stringify(saved),/recipientReference|paymentInstruction|synthetic-manual-recipient/);
+  for (const [pool, code] of [[app,"42501"],[admin,"55000"]]) {
+    for (const sql of ["UPDATE sewrelay.extraction_suggestions SET suggestion=suggestion WHERE false",
+      "DELETE FROM sewrelay.extraction_suggestions WHERE false","TRUNCATE sewrelay.extraction_suggestions"]) {
+      await assert.rejects(pool.query(sql),{code});
+    }
+  }
 });
