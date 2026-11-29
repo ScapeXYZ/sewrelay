@@ -4,12 +4,10 @@ import { notFound } from "next/navigation";
 import { database } from "../../../server/db";
 import { readOrderForSession, type OrderDetail, type QuoteDetail } from "../../../server/intake";
 import { displayAmount } from "../../../server/intake-input";
+import { formatAtomic, formatTime } from "../../ui/format";
 import { ConfirmIntakeForm, OrderForm } from "../forms";
 import { ownerSession, stateLabel, Workspace } from "../workspace";
 
-function utc(date: Date) {
-  return date.toISOString().slice(0, 16).replace("T", " ") + " UTC";
-}
 
 function OrderTerms({ order }: { order: Omit<OrderDetail, "state" | "state_version"> }) {
   return <>
@@ -17,8 +15,8 @@ function OrderTerms({ order }: { order: Omit<OrderDetail, "state" | "state_versi
     <li key={i}><strong>{item.quantity} {item.unit}</strong> · {item.description}</li>)}</ul>
     : <p>No intake specification is stored for this order.</p>}
     <dl className="details">
-    <div><dt>Revenue</dt><dd>{displayAmount(order.revenue, order.decimals)} {order.currency} ({order.decimals} decimals)</dd></div>
-    <div><dt>Delivery deadline</dt><dd>{order.delivery_deadline ? utc(order.delivery_deadline) : "Unavailable"}</dd></div>
+    <div><dt>Revenue</dt><dd>{formatAtomic(order.revenue, order.decimals)} {order.currency} ({order.decimals} decimals)</dd></div>
+    <div><dt>Delivery deadline</dt><dd>{order.delivery_deadline ? formatTime(order.delivery_deadline) : "Unavailable"}</dd></div>
     <div><dt>Evidence reference</dt><dd>{order.source_evidence ?? "Unavailable"}</dd></div>
     <div><dt>Unresolved fields</dt><dd>{order.unresolved_fields ? order.unresolved_fields.join(", ") || "None" : "Unavailable"}</dd></div>
     </dl>
@@ -30,20 +28,20 @@ function QuoteTerms({ quote }: { quote: QuoteDetail }) {
     <dl className="details">
       <div><dt>Recipient reference</dt><dd>{quote.recipient_reference} · Wallet control not verified</dd></div>
       <div><dt>Order revision</dt><dd>{quote.order_revision}</dd></div>
-      <div><dt>Materials</dt><dd>{displayAmount(quote.materials, quote.decimals)} {quote.currency}</dd></div>
-      <div><dt>Labor</dt><dd>{displayAmount(quote.labor, quote.decimals)} {quote.currency}</dd></div>
+      <div><dt>Materials</dt><dd>{formatAtomic(quote.materials, quote.decimals)} {quote.currency}</dd></div>
+      <div><dt>Labor</dt><dd>{formatAtomic(quote.labor, quote.decimals)} {quote.currency}</dd></div>
       <div><dt>Precision</dt><dd>{quote.decimals} decimals</dd></div>
       <div><dt>Availability</dt><dd>{stateLabel(quote.availability)}</dd></div>
-      <div><dt>Delivery deadline</dt><dd>{utc(quote.delivery_deadline)}</dd></div>
+      <div><dt>Delivery deadline</dt><dd>{formatTime(quote.delivery_deadline)}</dd></div>
       <div><dt>Source date</dt><dd>{quote.source_date}</dd></div>
-      <div><dt>Valid from</dt><dd>{utc(quote.valid_from)}</dd></div>
-      <div><dt>Expiry</dt><dd>{utc(quote.expires_at)}</dd></div>
+      <div><dt>Valid from</dt><dd>{formatTime(quote.valid_from)}</dd></div>
+      <div><dt>Expiry</dt><dd>{formatTime(quote.expires_at)}</dd></div>
       <div><dt>Evidence reference</dt><dd>{quote.source_evidence}</dd></div>
       <div><dt>Unresolved fields</dt><dd>{quote.unresolved_fields.join(", ") || "None"}</dd></div>
     </dl>
     {quote.source_text !== null && <details><summary>View forwarded source text</summary>
       <p>SHA-256 <code>{quote.sha256}</code></p>
-      <p>Captured {quote.captured_at ? utc(quote.captured_at) : "at an unknown time (historical record)"}</p>
+      <p>Captured {quote.captured_at ? formatTime(quote.captured_at) : "at an unknown time (historical record)"}</p>
       <pre>{quote.source_text}</pre>
     </details>}
   </>;

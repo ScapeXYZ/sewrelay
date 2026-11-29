@@ -2,6 +2,7 @@ import Link from "next/link";
 import { database } from "../server/db";
 import { financialExecutionEnabled, listOrders } from "../server/foundation";
 import { ownerSession, stateLabel, Workspace } from "./orders/workspace";
+import { Banner, ButtonLink, Card, Chip, Table } from "./ui/components";
 
 export default async function Home() {
   const token = await ownerSession();
@@ -11,19 +12,21 @@ export default async function Home() {
         <div>
           <p className="kicker">Local development · Owner workspace</p>
           <h1>Orders</h1>
-          <p className="status">Financial execution {financialExecutionEnabled ? "enabled" : "disabled"}</p>
         </div>
-        <Link className="primary button-link" href="/orders/new">New order</Link>
+        <ButtonLink href="/orders/new">New order</ButtonLink>
       </div>
-      <section className="panel" aria-label="Orders">
+      <Banner>Financial execution {financialExecutionEnabled ? "enabled" : "disabled"}</Banner>
+      <Card aria-label="Orders">
         {orders.length === 0 ? <>
-          <div className="empty-mark" aria-hidden="true">≡</div>
           <h2>No orders yet</h2>
           <p>Create an order to record its requirements and start intake.</p>
-        </> : <ul className="records">{orders.map((order) => <li key={order.id}>
-          <Link href={"/orders/" + order.id}>{order.reference ?? order.id}</Link>
-          <span>Revision {order.revision} · {stateLabel(order.state)}</span>
-        </li>)}</ul>}
-      </section>
+        </> : <Table label="Saved orders">
+          <thead><tr><th scope="col">Order</th><th scope="col">Revision</th><th scope="col">Status</th></tr></thead>
+          <tbody>{orders.map(order => <tr key={order.id}>
+            <td><Link href={"/orders/" + order.id}>{order.reference ?? order.id}</Link></td>
+            <td>{order.revision}</td><td><Chip>{stateLabel(order.state)}</Chip></td>
+          </tr>)}</tbody>
+        </Table>}
+      </Card>
   </Workspace>;
 }

@@ -5,6 +5,9 @@ import type { ReactNode } from "react";
 import { currentOwner } from "../../server/foundation";
 import { database } from "../../server/db";
 import { logoutAction } from "../actions";
+import { brand } from "../brand";
+import { Button } from "../ui/components";
+import styles from "./workspace.module.css";
 
 export async function ownerSession() {
   const token = (await cookies()).get("sewrelay_session")?.value;
@@ -20,10 +23,11 @@ export function stateLabel(state: string) {
 
 export function Workspace({ children }: { children: ReactNode }) {
   return <>
-    <header className="topbar"><div className="frame topbar-inner">
-      <Link href="/" className="brand">SewRelay<span>.</span></Link>
-      <form action={logoutAction}><button className="quiet" type="submit">Sign out</button></form>
+    <a className={styles.skip} href="#workspace-content">Skip to content</a>
+    <header className={styles.header}><div className={`frame ${styles.headerInner}`}>
+      <Link href="/" className={styles.brand}>{brand.name}<span aria-hidden="true">.</span></Link>
+      <form action={logoutAction}><Button tone="quiet" type="submit">Sign out</Button></form>
     </div></header>
-    <main className="frame workspace">{children}</main>
+    <main id="workspace-content" tabIndex={-1} className={`frame ${styles.main}`}>{children}</main>
   </>;
 }

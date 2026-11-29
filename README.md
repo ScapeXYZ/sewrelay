@@ -1,5 +1,9 @@
 # SewRelay
 
+No independent pilot was secured. The current evidence comes from local engineering tests with synthetic data.
+
+See the [submission draft](docs/SUBMISSION.md) and [local browser evidence](docs/UI-FOUNDATION.md).
+
 ## Local owner workspace
 
 Phase 8A.1c supports owner sign-in, order intake and revisions, manual supplier quotations, and owner-selected sourcing plans. The sourcing view compares quotations against a versioned policy and an owner-maintained recipient registry. The owner reviews the exact terms and policy evaluation before recording an immutable **Sourcing confirmation**. This does not move money. Every displayed recipient carries “Wallet control not verified.” Financial v3 approval issuance is blocked without authoritative settlement terms, and execution remains disabled.

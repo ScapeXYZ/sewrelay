@@ -1,0 +1,9 @@
+.header { border-bottom: 1px solid var(--border); background: var(--surface); }
+.headerInner { min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.brand { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink); text-decoration: none; font-size: var(--text-large); font-weight: 750; letter-spacing: -.035em; }
+.brand span { color: var(--accent); }
+.main { padding-block: var(--space-8) var(--space-12); min-width: 0; }
+.skip { position: absolute; top: var(--space-2); left: var(--space-2); display: flex; align-items: center; min-height: 44px; padding: var(--space-2) var(--space-4); z-index: 10; background: var(--surface); transform: translateY(-200%); }
+.skip:focus { transform: none; }
+@media(min-width:768px) { .main { padding-top: var(--space-12); } }
+@media(prefers-reduced-motion:reduce) { .skip { transition: none; } }

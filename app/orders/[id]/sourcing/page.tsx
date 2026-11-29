@@ -3,12 +3,14 @@ import { randomUUID } from "node:crypto";
 import { notFound } from "next/navigation";
 import { database } from "../../../../server/db";
 import { displayAmount } from "../../../../server/intake-input";
+import { formatAtomic, formatTime } from "../../../ui/format";
 import { readSourcingForSession } from "../../../../server/sourcing";
 import type { SpendingDecision } from "../../../../src/policy";
 import { SourcingForm } from "../../sourcing-form";
 import { saveRecipientAction } from "../../sourcing-action";
 import { ContextFields, MutationForm } from "../../forms";
 import { recipientChain } from "../../../../server/recipients";
+import { Banner, Chip, Receipt, Stepper } from "../../../ui/components";
 import { ownerSession, stateLabel, Workspace } from "../../workspace";
 
 const reasons: Record<string,string> = {
@@ -34,15 +36,12 @@ const reasons: Record<string,string> = {
   approved_cap_exceeded: "Expenditure exceeds the spending cap.",
 };
 
-function utc(value: Date) {
-  return value.toISOString().slice(0,16).replace("T"," ") + " UTC";
-}
 
 function PolicyResult({ decision }: { decision: SpendingDecision | null }) {
   if (!decision) return <p>Policy evaluation is blocked.</p>;
   const { metrics } = decision;
   function amount(value: string) {
-    return metrics ? displayAmount(value,metrics.decimals) + " " + metrics.currency : value;
+    return metrics ? formatAtomic(value,metrics.decimals) + " " + metrics.currency : value;
   }
   return <>
     <p><strong>Policy {decision.approved ? "passed" : "rejected"}</strong></p>
@@ -57,7 +56,7 @@ function PolicyResult({ decision }: { decision: SpendingDecision | null }) {
       <div><dt>Estimated fees</dt><dd>{amount(metrics.fees)}</dd></div>
       <div><dt>Total expenditure</dt><dd>{amount(metrics.expenditure)}</dd></div>
       <div><dt>Estimated profit</dt><dd>{amount(metrics.profit)}</dd></div>
-      <div><dt>Margin</dt><dd>{displayAmount(metrics.marginBps,2)}%</dd></div>
+      <div><dt>Margin</dt><dd>{formatAtomic(metrics.marginBps,2)}%</dd></div>
     </dl>}
   </>;
 }
@@ -89,9 +88,10 @@ export default async function SourcingPage({ params, searchParams }: {
   return <Workspace>
     <Link href={"/orders/" + order.id}>← Order detail</Link>
     <div className="page-heading"><div><h1>Sourcing review</h1><p className="status">{order.reference} · Order revision {order.revision}</p></div>
-      <span className="badge">{stateLabel(order.state)}</span>
+      <Chip>{stateLabel(order.state)}</Chip>
     </div>
-    <p className="notice"><strong>Financial execution disabled.</strong> This workspace records sourcing decisions.</p>
+    <Stepper steps={["Intake", "Sourcing", "Proposed plan", "Awaiting sourcing confirmation"]} current={stateLabel(order.state)} />
+    <Banner><strong>Financial execution disabled.</strong> This workspace records sourcing decisions.</Banner>
     {status && notices[status] && <p className="notice" role="status">{notices[status]}</p>}
     <section className="panel form-panel" aria-label="Approved recipient registry">
       <h2>Approved recipient registry</h2>
@@ -113,7 +113,7 @@ export default async function SourcingPage({ params, searchParams }: {
           <label>How you confirmed wallet control<input name="Control confirmation" required maxLength={2000} /></label>
         </MutationForm>
         {recipient && <details><summary>Recipient revision history</summary><ul>{recipients.filter(item => item.supplier_id === quote.supplier_id).map(item =>
-          <li key={item.revision}>Revision {item.revision} · {item.active ? "Active" : "Inactive"} · {utc(item.recorded_at)}<br />
+          <li key={item.revision}>Revision {item.revision} · {item.active ? "Active" : "Inactive"} · {formatTime(item.recorded_at)}<br />
             <code>{item.address}</code> · Wallet control not verified<br />{item.control_note}</li>)}</ul></details>}
       </details>)}
     </section>
@@ -152,18 +152,18 @@ export default async function SourcingPage({ params, searchParams }: {
     </section>
     <section className="panel form-panel" aria-label="Quotation comparison">
       <h2>Quotation comparison</h2>
-      {estimate && <p>Manual conversion estimate {estimate.rate.numerator}/{estimate.rate.denominator} {estimate.rate.to} per {estimate.rate.from}, source {estimate.source}, valid {utc(new Date(estimate.validFrom))} to {utc(new Date(estimate.expiresAt))}.</p>}
+      {estimate && <p>Manual conversion estimate {estimate.rate.numerator}/{estimate.rate.denominator} {estimate.rate.to} per {estimate.rate.from}, source {estimate.source}, valid {formatTime(new Date(estimate.validFrom))} to {formatTime(new Date(estimate.expiresAt))}.</p>}
       {comparison.length === 0 ? <p>No saved quotations yet.</p> : <ul className="comparison-grid">{comparison.map(({quote,historical,result}) =>
         <li key={quote.id + ":" + quote.revision}>
           <div className="page-heading"><h3>{quote.supplier_reference} · {quote.reference} · Revision {quote.revision}</h3>
-            <span className={result.eligible ? "badge" : "badge badge-ineligible"}>{result.eligible ? "Eligible" : "Ineligible"}</span></div>
+            <Chip warning={!result.eligible}>{result.eligible ? "Eligible" : "Ineligible"}</Chip></div>
           <dl className="details">
-            <div><dt>Materials</dt><dd>{displayAmount(quote.materials,quote.decimals)} {quote.currency}</dd></div>
-            <div><dt>Labor</dt><dd>{displayAmount(quote.labor,quote.decimals)} {quote.currency}</dd></div>
+            <div><dt>Materials</dt><dd>{formatAtomic(quote.materials,quote.decimals)} {quote.currency}</dd></div>
+            <div><dt>Labor</dt><dd>{formatAtomic(quote.labor,quote.decimals)} {quote.currency}</dd></div>
             <div><dt>Currency precision</dt><dd>{quote.currency} · {quote.decimals} decimals</dd></div>
             <div><dt>Availability</dt><dd>{stateLabel(quote.availability)}</dd></div>
-            <div><dt>Delivery deadline</dt><dd>{utc(quote.delivery_deadline)}</dd></div>
-            <div><dt>Validity</dt><dd>{utc(quote.valid_from)} to {utc(quote.expires_at)}</dd></div>
+            <div><dt>Delivery deadline</dt><dd>{formatTime(quote.delivery_deadline)}</dd></div>
+            <div><dt>Validity</dt><dd>{formatTime(quote.valid_from)} to {formatTime(quote.expires_at)}</dd></div>
             <div><dt>Evidence</dt><dd>{quote.source_evidence}<br /><code>{quote.sha256 ?? "Hash unavailable"}</code></dd></div>
             <div><dt>Revision match</dt><dd>{quote.order_revision === order.revision ? "Current order revision" : "Earlier order revision"}{historical && " · Superseded quote"}</dd></div>
           </dl>
@@ -202,12 +202,12 @@ export default async function SourcingPage({ params, searchParams }: {
       {proposal && <SourcingForm context={formContext()} command="reopen" button="Return to Sourcing"
         save="I understand this supersedes the current proposal and any sourcing confirmation." />}
       <h3>Sourcing confirmation history</h3>
-      {approvals.length === 0 ? <p>No sourcing confirmations recorded.</p> : <ul className="quote-list">{approvals.map(item => <li key={item.proposal_id}>
+      {approvals.length === 0 ? <p>No sourcing confirmations recorded.</p> : <ul className="quote-list">{approvals.map(item => <li key={item.proposal_id}><Receipt label="Sourcing confirmation record">
         <strong>{item.current ? "Current sourcing confirmation" : "Superseded or expired sourcing confirmation"}</strong>
-        <p>Recorded {utc(item.recorded_at)} · Valid until {utc(item.expires_at)}</p>
+        <p>Recorded {formatTime(item.recorded_at)} · Valid until {formatTime(item.expires_at)}</p>
         <dl className="details"><div><dt>Digest</dt><dd><code>{item.digest}</code></dd></div><div><dt>Nonce</dt><dd>{item.nonce}</dd></div></dl>
         <details><summary>Canonical sourcing confirmation details</summary><p>Wallet control not verified</p><pre>{item.canonical}</pre></details>
-      </li>)}</ul>}
+      </Receipt></li>)}</ul>}
       {!paymentAuthorization.authorized && <h3>Settlement authorization blocked</h3>}
       {financial.status === "blocked" && <ul>{financial.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>}
     </section>
