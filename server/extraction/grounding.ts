@@ -8,6 +8,8 @@ export type ExtractionKind = ReturnType<typeof extractionKind>;
 type Field = { start: number; end: number; text: string };
 export type GroundingRecord = {
   field:string; outcome:"accepted"|"rejected"|"masked"; start:number|null; end:number|null; sourceText:string|null;
+  claimIndex:number; claimOutcome:"accepted"|"rejected_masked"|"ungrounded"|"possible_injection";
+  reasonCode:string; claimText:string|null;
 };
 
 const labels = {
@@ -44,25 +46,42 @@ function groundedLines(source: string) {
   return (role: Role) => labels[role].flatMap(label => values.get(label) ?? []);
 }
 
-// Trace a failed structured attempt without persisting provider text or untrusted keys.
-export function rejectedGrounding(kind:ExtractionKind, source:string, output:unknown):GroundingRecord[] {
+function modelClaims(output:unknown) {
   const fields = (output as {fields?:unknown} | null)?.fields;
-  if (!fields || typeof fields!=="object" || Array.isArray(fields)) return [];
+  return fields && typeof fields==="object" && !Array.isArray(fields) ? Object.entries(fields) : [];
+}
+
+function claimParts(claim:unknown) {
+  if (typeof claim==="string") return [claim];
+  if (!claim || typeof claim!=="object") return [];
+  const {text,value} = claim as {text?:unknown;value?:unknown};
+  return [text,value].filter((part):part is string => typeof part==="string");
+}
+
+export function hasInjectionClaim(output:unknown, detects:(text:string)=>boolean) {
+  return modelClaims(output).some(([,claim]) => claimParts(claim).some(detects));
+}
+
+// Use only prepared offsets and sanitized model text. Unrecognized field names never leave parsing.
+export function rejectedGrounding(kind:ExtractionKind, source:string, output:unknown, reason:Failure,
+  detects:(text:string)=>boolean, sanitize:(text:string)=>string):GroundingRecord[] {
   const known = fixtureContract.outputSchema.variants[kind].properties.fields.properties;
   const lookup = groundedLines(source);
-  const submitted = Object.keys(fields);
-  const records:GroundingRecord[] = [];
-  for (const role of Object.keys(known) as Role[]) {
-    if (!Object.hasOwn(fields,role)) continue;
-    const matches = lookup(role);
+  return modelClaims(output).map(([role,claim],index):GroundingRecord => {
+    const recognized = Object.hasOwn(known,role);
+    const matches = recognized ? lookup(role as Role) : [];
     const candidate = matches.length===1 && matches[0]?.text ? matches[0] : null;
-    records.push({field:role,outcome:candidate?.text.includes("*") ? "masked" : "rejected",
-      start:candidate?.start ?? null,end:candidate?.end ?? null,sourceText:null});
-  }
-  if (submitted.some(role => !Object.hasOwn(known,role))) {
-    records.push({field:"unrecognized",outcome:"rejected",start:null,end:null,sourceText:null});
-  }
-  return records;
+    const parts = claimParts(claim);
+    const flagged = parts.find(detects);
+    const masked = candidate?.text.includes("*");
+    const modelText = flagged ?? parts[0];
+    return {field:recognized ? role : "unrecognized",claimIndex:index+1,
+      outcome:flagged ? "rejected" : masked ? "masked" : "rejected",
+      claimOutcome:flagged ? "possible_injection" : masked ? "rejected_masked" : "ungrounded",
+      reasonCode:flagged ? "possible_injection" : masked ? "masked_source" : recognized ? reason : "unrecognized_field",
+      start:candidate?.start ?? null,end:candidate?.end ?? null,sourceText:null,
+      claimText:modelText===undefined ? null : sanitize(modelText)};
+  });
 }
 
 const questions: Record<Role,string> = {

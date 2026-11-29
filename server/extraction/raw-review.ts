@@ -250,9 +250,10 @@ export async function processRawQuotationFixtureForSession(pool:Pool, token:unkn
       );
       for (const claim of grounding.get(attempt.number) ?? []) {
         await db.query(
-          `INSERT INTO sewrelay.extraction_raw_grounding(owner_id,run_id,attempt_number,field,outcome,span_start,span_end,source_text)
-           VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
-          [owner.id,saved!.id,attempt.number,claim.field,claim.outcome,claim.start,claim.end,claim.sourceText],
+          `INSERT INTO sewrelay.extraction_raw_grounding(owner_id,run_id,attempt_number,field,outcome,span_start,span_end,
+            source_text,claim_index,claim_outcome,reason_code,claim_text) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+          [owner.id,saved!.id,attempt.number,claim.field,claim.outcome,claim.start,claim.end,claim.sourceText,
+           claim.claimIndex,claim.claimOutcome,claim.reasonCode,claim.claimText],
         );
       }
     }
@@ -270,8 +271,8 @@ export async function readExtractionRunForSession(db:Database, token:unknown, or
         b.order_revision AS "orderRevision",b.quote_id AS "quoteId",b.quote_revision AS "quoteRevision",
         r.masking_version AS "maskingVersion",r.decision_set_hash AS "decisionSetHash",
         r.prepared_input_hash AS "preparedInputHash",r.prompt_hash AS "promptHash",r.attempts,r.outcome,r.reason,
-        (o.revision=b.order_revision AND q.revision=b.quote_revision AND q.order_revision=b.order_revision
-          AND q.evidence_id=r.raw_evidence_id) AS "currentRevisions",
+        (o.revision=b.order_revision) AS "currentOrder",
+        (q.revision=b.quote_revision AND q.order_revision=b.order_revision AND q.evidence_id=r.raw_evidence_id) AS "currentQuote",
         decisions.effective AS "effectiveDecisions",
         r.recorded_at AS "recordedAt",CASE WHEN e.run_id IS NOT NULL THEN jsonb_build_object(
           'preparedInput',e.prepared_input,'provider',e.provider,'model',e.model,'attemptLog',e.attempt_log,
@@ -299,7 +300,8 @@ export async function readExtractionRunForSession(db:Database, token:unknown, or
          FROM sewrelay.extraction_raw_attempts a
          CROSS JOIN LATERAL (
            SELECT coalesce(jsonb_agg(jsonb_build_object('field',g.field,'outcome',g.outcome,'start',g.span_start,
-             'end',g.span_end,'sourceText',g.source_text) ORDER BY g.field),'[]'::jsonb) AS records
+             'end',g.span_end,'sourceText',g.source_text,'claimIndex',g.claim_index,'claimOutcome',g.claim_outcome,
+             'reasonCode',g.reason_code,'claimText',g.claim_text) ORDER BY g.claim_index,g.field),'[]'::jsonb) AS records
            FROM sewrelay.extraction_raw_grounding g
            WHERE (g.owner_id,g.run_id,g.attempt_number)=(a.owner_id,a.run_id,a.attempt_number)
          ) claims
@@ -308,11 +310,15 @@ export async function readExtractionRunForSession(db:Database, token:unknown, or
        WHERE (r.owner_id,b.order_id,r.id)=($1,$2,$3)`,[owner.id,orderId,runId],
     );
     if (!run) return null;
-    const {currentRevisions,effectiveDecisions,...record} = run;
+    const {currentOrder,currentQuote,effectiveDecisions,...record} = run;
     if (record.details && hash(record.details.preparedInput)!==record.preparedInputHash) throw new Error("Prepared input changed");
-    const current = currentRevisions && hashDecisionSet(effectiveDecisions)===record.decisionSetHash &&
-      record.maskingVersion===maskingVersion && record.promptHash===fixturePromptHash;
-    return {...record,status:current ? "current" : "superseded"};
+    let statusReason = "unchanged";
+    if (!currentOrder) statusReason = "order_revision_changed";
+    else if (!currentQuote) statusReason = "quotation_revision_changed";
+    else if (hashDecisionSet(effectiveDecisions)!==record.decisionSetHash) statusReason = "decision_set_changed";
+    else if (record.maskingVersion!==maskingVersion) statusReason = "masking_version_changed";
+    else if (record.promptHash!==fixturePromptHash) statusReason = "prompt_hash_changed";
+    return {...record,status:statusReason==="unchanged" ? "current" : "superseded",statusReason};
   } catch (error) {
     throw safeExtractionError(error);
   }

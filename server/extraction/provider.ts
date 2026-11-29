@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import recorded from "./recorded.json" with { type: "json" };
-import { extractionKind, GroundingError, missingInformation, rejectedGrounding, verifySuggestion,
+import { extractionKind, GroundingError, hasInjectionClaim, missingInformation, rejectedGrounding, verifySuggestion,
   type ExtractionContext, type Failure, type GroundingRecord } from "./grounding.ts";
 import { fixtureContract, hashFixtureContract } from "./contract.ts";
 import { maskExtractionInput, maskPrivateText } from "./masking.ts";
+import { bindFixtureProvider } from "./fixture-boundary.ts";
 export { canonicalFixtureContract, fixtureContract, hashFixtureContract, parseFixtureOutput } from "./contract.ts";
 export { maskPrivateText, maskingVersion } from "./masking.ts";
 
@@ -62,26 +63,33 @@ function consumeFixture(id:string, source:string, masked:string, context:Extract
   const kind = extractionKind(fixture.kind,"fixture kind");
   let reason: Failure = "provider_exhausted";
   let attempts = 0;
-  for (const response of fixture.responses.slice(0,2)) {
+  const provider = bindFixtureProvider(fixture.responses);
+  const request = Object.freeze({preparedText:masked,systemInstructions:fixtureContract.instructions,outputSchema:fixtureContract.outputSchema});
+  const hiddenSource = [...masked.matchAll(/\*+/g)].map(match => source.slice(match.index,match.index+match[0].length));
+  const sanitize = (value:string) => maskPrivateText(hiddenSource.reduce(
+    (text,hidden) => text.replaceAll(hidden,"*".repeat(hidden.length)),value));
+  for (const response of provider(request)) {
     attempts++;
     const record = (outcome: ValidationAttempt["outcome"]) => recordAttempt?.({
-      number:attempts, output:maskPrivateText(response), outcome, recordedAt:new Date().toISOString(),
+      number:attempts, output:recordGrounding ? sanitize(response) : maskPrivateText(response), outcome, recordedAt:new Date().toISOString(),
     });
     let output: unknown;
     try { output = JSON.parse(response); }
     catch { reason = "invalid_json"; record(reason); continue; }
     try {
+      if (recordGrounding && hasInjectionClaim(output,detectsFixtureInjection)) throw new GroundingError("ungrounded_value");
       const suggestion = verifySuggestion(kind,masked,output,context);
       record("accepted");
-      recordGrounding?.(attempts,Object.entries(suggestion.fields).map(([field,claim]) => ({
-        field,outcome:"accepted",start:claim.start,end:claim.end,sourceText:claim.text,
+      recordGrounding?.(attempts,Object.entries(suggestion.fields).map(([field,claim],index) => ({
+        field,claimIndex:index+1,outcome:"accepted",claimOutcome:"accepted",reasonCode:"exact_source_match",
+        start:claim.start,end:claim.end,sourceText:claim.text,claimText:null,
       })));
       return { status:"suggested" as const, attempts, suggestion,
         sourceHash:createHash("sha256").update(masked,"utf8").digest("hex") };
     } catch (error) {
       reason = error instanceof GroundingError ? error.code : "schema_invalid";
       record(reason);
-      if (recordGrounding) recordGrounding(attempts,rejectedGrounding(kind,masked,output));
+      if (recordGrounding) recordGrounding(attempts,rejectedGrounding(kind,masked,output,reason,detectsFixtureInjection,sanitize));
     }
   }
   const guidance = missingInformation(kind,masked);

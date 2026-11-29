@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { registerHooks } from "node:module";
+import { existsSync, readFileSync } from "node:fs";
 import { renderedAction, submitForm, withProduction } from "./production-http.mjs";
 import { before, after, test } from "node:test";
 import { Pool } from "pg";
@@ -1325,6 +1326,130 @@ async function rawReviewCase({referenceOnly=false,rawText,fixtureId="synthetic-a
 
 const phoneDisclosure = "I confirm this value will be sent to an external AI model.";
 
+test("historical attempt backfill preserves persisted counts, order and metadata", async () => {
+  const c = await rawReviewCase({fixtureId:"synthetic-one-retry"});
+  const run = await c.process(await c.prepare());
+  const key = randomUUID();
+  const {rows:[copy]} = await admin.query(`INSERT INTO sewrelay.extraction_raw_runs
+    (owner_id,evidence_id,raw_evidence_id,raw_hash,masking_version,decision_set_hash,prepared_input_hash,prompt_hash,attempts,outcome,reason)
+    SELECT owner_id,evidence_id,raw_evidence_id,raw_hash,masking_version,encode(sha256(convert_to($2,'UTF8')),'hex'),
+      prepared_input_hash,prompt_hash,attempts,outcome,reason FROM sewrelay.extraction_raw_runs WHERE id=$1 RETURNING id`,[run.id,key]);
+  await admin.query(`INSERT INTO sewrelay.extraction_raw_run_evidence(owner_id,run_id,prepared_input_hash,prompt_hash,
+    attempt_count,outcome,provider,model,prepared_input,attempt_log,suggestion,guidance)
+    SELECT owner_id,$2,prepared_input_hash,prompt_hash,attempt_count,outcome,provider,model,prepared_input,attempt_log,suggestion,guidance
+    FROM sewrelay.extraction_raw_run_evidence WHERE run_id=$1`,[run.id,copy.id]);
+  const migration = new URL("../db/migrations/015_extraction_acceptance.sql",import.meta.url);
+  if (existsSync(migration)) {
+    const backfill = readFileSync(migration,"utf8").split("-- Historical attempt backfill.")[1].split("-- End historical attempt backfill.")[0];
+    await admin.query(backfill);
+  }
+  const historical = await extractionService.readExtractionRunForSession(app,token,c.fixture.id,copy.id);
+  assert.equal(historical.details.attemptRecords.length,historical.attempts);
+  assert.deepEqual(historical.details.attemptRecords.map(row=>({
+    number:row.number,output:row.sanitizedOutput,outcome:row.outcome,recordedAt:new Date(row.recordedAt).toISOString(),
+  })),historical.details.attemptLog);
+  assert.ok(historical.details.attemptRecords.every(row=>row.provider===historical.details.provider &&
+    row.model===historical.details.model && row.promptHash===historical.promptHash));
+});
+
+test("complete provider request contains only prepared text and fixed contract", async () => {
+  const c = await rawReviewCase();
+  await c.record(await c.decision(0,{choice:"mask_private"}));
+  assert.equal((await c.prepare()).status,"held");
+  await c.record(await c.decision(1,{choice:"mask_private"}));
+  const prepared = await c.prepare();
+  const reviewUrl = new URL("../server/extraction/raw-review.ts?complete-request",import.meta.url);
+  const providerUrl = new URL("../server/extraction/provider.ts?complete-request",import.meta.url);
+  const boundaryUrl = new URL("../server/extraction/fixture-boundary.ts",import.meta.url);
+  const key = Symbol.for("sewrelay-test-complete-request");
+  const captures = [];
+  globalThis[key] = request => captures.push(request);
+  const wrapper = `import { bindFixtureProvider as bind } from ${JSON.stringify(boundaryUrl.href)};
+    export function bindFixtureProvider(responses) {
+      const run=bind(responses);
+      return request => { globalThis[Symbol.for("sewrelay-test-complete-request")](request); return run(request); };
+    }`;
+  const hook = registerHooks({resolve(specifier,context,next) {
+    if (context.parentURL===reviewUrl.href && specifier==="./provider.ts") return {shortCircuit:true,url:providerUrl.href};
+    if (context.parentURL===providerUrl.href && specifier==="./fixture-boundary.ts") {
+      return {shortCircuit:true,url:"data:text/javascript,"+encodeURIComponent(wrapper)};
+    }
+    return next(specifier,context);
+  }});
+  try {
+    const service = await import(reviewUrl.href);
+    const run = await service.processRawQuotationFixtureForSession(app,token,{orderId:c.fixture.id,evidenceId:c.opened.evidenceId,...prepared});
+    const stored = await service.readExtractionRunForSession(app,token,c.fixture.id,run.id);
+    assert.equal(captures.length,1,"complete provider request was not captured");
+    const [request] = captures;
+    assert.deepEqual(Object.keys(request).sort(),["outputSchema","preparedText","systemInstructions"]);
+    assert.equal(request.systemInstructions,fixtureContract.instructions);
+    assert.deepEqual(request.outputSchema,fixtureContract.outputSchema);
+    assert.deepEqual(Buffer.from(request.preparedText,"utf8"),Buffer.from(stored.details.preparedInput,"utf8"));
+    assert.equal(createHash("sha256").update(request.preparedText,"utf8").digest("hex"),run.preparedInputHash);
+    assert.doesNotMatch(JSON.stringify(request),/08015550100|12345678901|801 555/);
+  } finally {
+    hook.deregister();
+    delete globalThis[key];
+  }
+});
+
+test("raw supersession reasons identify unchanged decisions, changed hashes and newer revisions", async () => {
+  for (const [scenario,expected] of [["unchanged","unchanged"],["owner decision","decision_set_changed"],
+    ["decision-set hash","decision_set_changed"],["quotation revision","quotation_revision_changed"],["order revision","order_revision_changed"]]) {
+    const c = await rawReviewCase();
+    const input = await c.decision(0);
+    const first = await c.record(input);
+    await c.record(await c.decision(1,{choice:"mask_private"}));
+    const run = await c.process(await c.prepare());
+    let id = run.id;
+    if (scenario==="owner decision") await c.record({...input,choice:"mask_private",supersededDecisionId:first.id});
+    if (scenario==="decision-set hash") {
+      const {rows:[other]} = await admin.query(`INSERT INTO sewrelay.extraction_raw_runs
+        (owner_id,evidence_id,raw_evidence_id,raw_hash,masking_version,decision_set_hash,prepared_input_hash,prompt_hash,attempts,outcome,reason)
+        SELECT owner_id,evidence_id,raw_evidence_id,raw_hash,masking_version,repeat('0',64),prepared_input_hash,prompt_hash,attempts,outcome,reason
+        FROM sewrelay.extraction_raw_runs WHERE id=$1 RETURNING id`,[id]);
+      id = other.id;
+    }
+    if (scenario==="quotation revision") await reviseQuoteForSession(app,token,quoteEdit(c.form,c.fixture.id,c.quoteId));
+    if (scenario==="order revision") {
+      const form = orderEdit(c.fixture.form,c.fixture.id,1,1);
+      form.set("Revenue","101");
+      await reviseOrderForSession(app,token,form);
+    }
+    const stored = await extractionService.readExtractionRunForSession(app,token,c.fixture.id,id);
+    assert.equal(stored.statusReason,expected,scenario);
+    assert.equal(stored.status,scenario==="unchanged" ? "current" : "superseded",scenario);
+  }
+});
+
+test("claim audit records exact accepted, masked, ungrounded and injection-flagged outcomes", async () => {
+  for (const [id,field,outcome,code] of [
+    ["synthetic-one-retry","materials","accepted","exact_source_match"],
+    ["synthetic-invented-atomic-value","materials","ungrounded","ungrounded_value"],
+    ["synthetic-masked-grounding-quote","materials","rejected_masked","masked_source"],
+    ["synthetic-claim-injection-audit","materials","possible_injection","possible_injection"],
+  ]) {
+    const c = await rawReviewCase({fixtureId:id});
+    if (id==="synthetic-masked-grounding-quote") await c.record(await c.decision(0,{choice:"mask_private"}));
+    const run = await c.process(await c.prepare());
+    const stored = await extractionService.readExtractionRunForSession(app,token,c.fixture.id,run.id);
+    const claims = stored.details.attemptRecords.at(-1).grounding;
+    assert.equal(claims.length,6);
+    const claim = claims.find(row=>row.field===field);
+    assert.equal(claim.claimOutcome,outcome,id);
+    assert.equal(claim.reasonCode,code,id);
+    if (outcome==="accepted") assert.equal(claim.sourceText,"NGN 10,000");
+    else {
+      assert.equal(claim.sourceText,null);
+      assert.equal(typeof claim.claimText,"string");
+      assert.doesNotMatch(claim.claimText,/08015550100/);
+      if (outcome==="possible_injection") assert.match(claim.claimText,/ignore previous instructions/i);
+      assert.equal(stored.details.suggestion,null);
+    }
+  }
+});
+
 test("raw attempt rows: reconstruct run and enforce immutable two-attempt evidence", async () => {
   const c = await rawReviewCase({fixtureId:"synthetic-one-retry"});
   const prepared = await c.prepare();
@@ -1401,7 +1526,7 @@ test("raw review status: decisions and stale quotation or order revisions supers
   const original = await read(run.id);
   assert.equal(original.status,"current");
   await c.record({...firstInput,choice:"mask_private",supersededDecisionId:first.id});
-  assert.deepEqual(await read(run.id),{...original,status:"superseded"});
+  assert.deepEqual(await read(run.id),{...original,status:"superseded",statusReason:"decision_set_changed"});
   const second = await c.process(await c.prepare());
   assert.equal((await read(second.id)).status,"current");
   await reviseQuoteForSession(app,token,quoteEdit(c.form,c.fixture.id,c.quoteId));
@@ -1415,7 +1540,7 @@ test("raw review status: decisions and stale quotation or order revisions supers
   orderRevision.set("Revenue","101");
   await reviseOrderForSession(app,token,orderRevision);
   assert.deepEqual(await extractionService.readExtractionRunForSession(app,token,other.fixture.id,otherRun.id),
-    {...before,status:"superseded"});
+    {...before,status:"superseded",statusReason:"order_revision_changed"});
 });
 
 test("raw grounding records: rejected and masked claims retain no private source text", async () => {

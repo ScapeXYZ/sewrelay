@@ -317,3 +317,38 @@ Apply migrations **001–014** in order for a fresh disposable database. For a d
 | Git diff checks and staged Gitleaks | 0 each | No whitespace errors or secret findings. |
 
 All 256 baseline tests and 36 baseline fixture entries were retained. Evidence came from the local Node test runner, PostgreSQL, Git and Gitleaks.
+
+## Migration 014 acceptance corrections
+
+Baseline `50277f299029b27243c326f5a5b0a2f5ca1590e7`. All four focused regressions were written and executed before implementation. Verification used only synthetic data on PostgreSQL 16.16.
+
+- [Migration 015](../db/migrations/015_extraction_acceptance.sql) normalizes persisted attempt arrays in their original ordinal order. It copies timestamps, outcomes, provider metadata and sanitized output. It aborts on a count, ordinal or value mismatch. On the isolated upgrade, PostgreSQL reported `INSERT 0 18`. Existing and backfilled rows totaled 50 attempts across 36 unchanged JSON evidence rows. Receipts without attempt evidence acquire no invented history. Historical claim rows keep their original fields and have null claim reasons and text.
+- The [fixture boundary](../server/extraction/fixture-boundary.ts) receives only `preparedText`, `systemInstructions` and `outputSchema`. Fixture selection, raw evidence, owner and order context, and grounding stay in [local orchestration](../server/extraction/provider.ts). The test-only spy captures the complete request after resolution, verifies the exact key set and fixed contract, confirms masked values are absent, and independently checks the UTF-8 bytes and SHA-256 against persisted evidence.
+- [Owner review](../server/extraction/raw-review.ts) keeps the existing fact-derived status and adds its reason. When several facts changed, it reports order revision, quotation revision, decision-set hash, masking version or prompt hash in that order. Unchanged runs report `unchanged`. Old runs remain readable.
+- [Claim audit](../server/extraction/grounding.ts) records one entry per identifiable submitted field, even when multiple fields are unrecognized. It reports `accepted`, `rejected_masked`, `ungrounded` or `possible_injection`, with a reason code. A rejected attempt does not certify other submitted claims. Accepted claims preserve the exact prepared-source substring. Rejected model text is available only through authenticated owner evidence after redaction of sensitive text and values hidden in the prepared source. Operational logs and public evidence carry no claim text. Unparseable responses still have an attempt outcome without attributable claims.
+
+### Acceptance 015 red and green results
+
+The command `node --test --test-name-pattern '^(historical attempt backfill|complete provider request|raw supersession reasons|claim audit records)' test/postgres.integration.mjs` returned `tests 4, pass 0, fail 4` (exit 1) before implementation and `tests 4, pass 4, fail 0` (exit 0) afterward.
+
+| Exact test name | Red output | Green output |
+| --- | --- | --- |
+| historical attempt backfill preserves persisted counts, order and metadata | Strict equality failed. Zero normalized rows for a two-attempt historical receipt. | PASS. Both original attempts matched their order, timestamps, outcomes and provider metadata. |
+| complete provider request contains only prepared text and fixed contract | `AssertionError [ERR_ASSERTION]: complete provider request was not captured` | PASS. The three allowed keys, fixed contract, exact input bytes and independently calculated SHA-256 matched. |
+| raw supersession reasons identify unchanged decisions, changed hashes and newer revisions | `AssertionError [ERR_ASSERTION]: unchanged`. The reason was absent. | PASS. All five table-driven states returned the expected status and reason. |
+| claim audit records exact accepted, masked, ungrounded and injection-flagged outcomes | `AssertionError [ERR_ASSERTION]: synthetic-one-retry`. The claim outcome was absent. | PASS. All four claim classes and reason codes matched. Masked source values stayed out of rejected claim text. |
+
+### Acceptance 015 database rerun
+
+Apply migrations **001–015** in order for a fresh disposable PostgreSQL 16 database. For a disposable database at 014, apply `psql -X -v ON_ERROR_STOP=1 -f db/migrations/015_extraction_acceptance.sql` as the database owner using the private migration connection. Migration 015 is applied to the verification cluster. Use the [isolated rerun setup](PHASE-8A-1C.md#independent-postgresql-rerun), then build and run `npm run test:db`.
+
+| Acceptance check | Exit | Observed output |
+| --- | ---: | --- |
+| `npm test` | 0 | `tests 116, pass 116, fail 0` |
+| `npm run test:db` | 0 | `tests 150, pass 150, fail 0` |
+| Dependency and origin coverage guards | 0 each | 170 lockfile entries checked and 13 production mutation checks matched. |
+| Typecheck, lint and production build | 0 each | No typecheck or lint diagnostics. Production routes generated. |
+| npm audit | 0 | Zero known vulnerabilities reported. |
+| Git diff checks and staged Gitleaks | 0 each | No whitespace errors or secret findings. |
+
+All 261 baseline tests and all 37 baseline fixture entries were retained. One synthetic claim-injection fixture was added. The masking and decision-integrity algorithms were unchanged.
