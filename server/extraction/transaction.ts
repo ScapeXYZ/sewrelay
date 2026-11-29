@@ -4,8 +4,10 @@ const publicErrors = new Set(["unauthorized","Order unavailable","Order revision
   "Fixture evidence changed","Recorded suggestion changed","Review unavailable","Review revision changed",
   "Invalid owner decision","Owner decision conflict","Raw evidence hash mismatch","Invalid decision supersession",
   "External AI confirmation required","Prepared input changed"]);
+export class ExtractionReviewError extends Error {}
 
 export function safeExtractionError(error: unknown) {
+  if (error instanceof ExtractionReviewError) return error;
   if (error instanceof Error && publicErrors.has(error.message)) return new Error(error.message);
   return Object.assign(new Error("Extraction unavailable"),{code:"extraction_unavailable"});
 }

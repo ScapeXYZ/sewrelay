@@ -1,0 +1,22 @@
+{
+  "canvas": "#faf8f4",
+  "surface": "#fff",
+  "ink": "#1b2420",
+  "muted": "#5b665f",
+  "border": "#e3dfd6",
+  "primary": "#1f4d3a",
+  "accent": "#1f6b67",
+  "success": "#2f7d4f",
+  "warning": "#b7791f",
+  "danger": "#b3402f",
+  "text-small": "14px",
+  "text-base": "16px",
+  "text-medium": "20px",
+  "text-large": "24px",
+  "text-title": "32px",
+  "text-display": "44px",
+  "space-4": "16px",
+  "radius-2": "8px",
+  "radius-3": "12px",
+  "font-humanist": "\"humanist\", \"humanist Fallback\""
+}

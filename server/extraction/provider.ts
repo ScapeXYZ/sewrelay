@@ -25,6 +25,10 @@ export function recordedFixture(id: string) {
   return recorded.find(fixture => fixture.id === id);
 }
 
+export function quotationFixtureOptions(source:string) {
+  return recorded.filter(fixture => fixture.kind==="quotation" && fixture.source===source).map(fixture => fixture.id);
+}
+
 function fallback(reason: Failure, attempts: number) {
   return { status:"manual_fallback" as const, reason, attempts };
 }

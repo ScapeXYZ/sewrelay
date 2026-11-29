@@ -1,0 +1,18 @@
+.nav, .choices { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.nav > a { display: inline-flex; align-items: center; min-height: 44px; }
+.intro { max-width: 65ch; }
+.grid { display: grid; gap: var(--space-4); align-items: start; }
+.grid > *, .stack > * { min-width: 0; }
+.stack { display: grid; gap: var(--space-4); }
+.source { margin: var(--space-3) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.6; }
+.source mark { background: var(--success-surface); color: var(--ink); padding: 1px 0; border-bottom: 2px solid var(--success); }
+.source .ambiguous { background: var(--warning-surface); border-color: var(--warning); }
+.field { padding-block: var(--space-3); border-top: 1px solid var(--border); }
+.field h3, .field p { margin: 0 0 var(--space-2); }
+.field input, .field select, .stack select { width: 100%; min-height: 44px; }
+.checkbox { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; }
+.checkbox input { width: 24px; height: 24px; flex: 0 0 24px; }
+.notice { margin-block: var(--space-4); }
+@media (min-width: 760px) {
+  .grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}

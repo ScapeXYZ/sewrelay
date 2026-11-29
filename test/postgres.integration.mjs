@@ -885,7 +885,8 @@ test("production HTTP rejects cross-origin mutations and isolates revision pages
     const external = "https://synthetic-cross-origin.example.invalid";
     const owner = owners[0];
     const scopedTables = ["sessions", "orders", "order_revisions", "events", "suppliers", "quotations", "quote_revisions",
-      "quotation_evidence", "approvals", "sourcing_policies", "sourcing_proposals", "sourcing_confirmations", "sourcing_approvals", "recipient_revisions"];
+      "quotation_evidence", "approvals", "sourcing_policies", "sourcing_proposals", "sourcing_confirmations", "sourcing_approvals", "recipient_revisions",
+      "extraction_consents","extraction_field_reviews","extraction_draft_acknowledgments","extraction_raw_inputs","extraction_raw_decisions","extraction_raw_runs"];
     async function snapshot() {
       return Promise.all(scopedTables.map(async table => (await app.query(
         "SELECT to_jsonb(row)::text AS record FROM sewrelay." + table +
@@ -899,6 +900,7 @@ test("production HTTP rejects cross-origin mutations and isolates revision pages
     async function checkMutation(label, path, form, cookie, verify) {
       await t.test(label, async subtest => {
         if (label.startsWith("sourcingAction:")) assert.equal(form.get("Sourcing action"),label.split(":")[1]);
+        if (label.startsWith("extractionAction:")) assert.equal(form.get("Command"),label.split(":")[1]);
         const before = await snapshot();
         const diagnostics = originMismatchCount();
         const denied = await submitForm(origin, path, form, external, cookie);
@@ -1070,6 +1072,82 @@ test("production HTTP rejects cross-origin mutations and isolates revision pages
     const staleApproval = await submitForm(origin,sourcing,approvePlan,origin,cookie);
     assert.equal(staleApproval.status,200);
     assert.deepEqual(await snapshot(),beforeStale);
+    const review = await rawReviewCase({fixtureId:"synthetic-one-retry"});
+    const base = "/orders/"+review.fixture.id+"/extraction?quote="+review.quoteId;
+    const renderReview = (path,label,command,fields={}) => {
+      const form = new FormData();
+      for (const [name,value] of Object.entries({Order:review.fixture.id,Quote:review.quoteId,Command:command,...fields})) form.set(name,value);
+      return formAt(path,form,label,cookie);
+    };
+    const manual = await renderReview(base+"&screen=consent","Choose manual entry","consent-manual");
+    await checkMutation("extractionAction:consent-manual",base+"&screen=consent",manual,cookie,async()=>{
+      assert.equal((await app.query("SELECT choice FROM sewrelay.extraction_consents WHERE owner_id=$1 ORDER BY id DESC LIMIT 1",[owner])).rows[0].choice,"manual_entry");
+    });
+    const allow = await renderReview(base+"&screen=consent","Allow local fixture processing","consent-local");
+    await checkMutation("extractionAction:consent-local",base+"&screen=consent",allow,cookie,async()=>{
+      assert.equal((await app.query("SELECT choice FROM sewrelay.extraction_consents WHERE owner_id=$1 ORDER BY id DESC LIMIT 1",[owner])).rows[0].choice,"local_fixture");
+    });
+    // Use a separate quote so the start action creates new evidence.
+    const startFixture = await setupSourcing();
+    const {quoteId:startQuote} = await recordQuoteForSession(app,token,comparableQuote(startFixture.id,
+      {"Forwarded quotation":recordedFixture("synthetic-one-retry").source}));
+    const startPath = "/orders/"+startFixture.id+"/extraction?quote="+startQuote;
+    const start = await renderReview(startPath,"Prepare recorded fixture","start",
+      {Order:startFixture.id,Quote:startQuote,Fixture:"synthetic-one-retry"});
+    let preparedPath, evidenceId;
+    await checkMutation("extractionAction:start",startPath,start,cookie,async response=>{
+      preparedPath = response.headers.get("location");
+      evidenceId = new URL(preparedPath,origin).searchParams.get("evidence");
+      assert.ok(evidenceId);
+      assert.equal((await app.query("SELECT 1 FROM sewrelay.extraction_raw_inputs WHERE evidence_id=$1",[evidenceId])).rowCount,1);
+    });
+    const ambiguous = await rawReviewCase();
+    const privacyPath = "/orders/"+ambiguous.fixture.id+"/extraction?quote="+ambiguous.quoteId+"&evidence="+ambiguous.opened.evidenceId;
+    const span = await ambiguous.decision(0,{choice:"mask_private"});
+    const privacy = await renderReview(privacyPath,"Record privacy choice","span",{Order:ambiguous.fixture.id,Quote:ambiguous.quoteId,
+      Evidence:span.evidenceId,"Raw evidence":span.rawEvidenceId,"Raw hash":span.rawHash,"Masking version":span.maskingVersion,
+      Start:String(span.start),End:String(span.end),"Span hash":span.spanHash,Choice:span.choice});
+    await checkMutation("extractionAction:span",privacyPath,privacy,cookie,async()=>{
+      assert.equal((await ambiguous.prepare()).status,"held");
+      assert.equal((await ambiguous.prepare()).remaining,1);
+    });
+    let runPath, runId;
+    const preview = await extractionService.prepareRawQuotationInputForSession(app,token,startFixture.id,evidenceId);
+    const runForm = await renderReview(preparedPath,"Run local fixture","run",{Order:startFixture.id,Quote:startQuote,Evidence:evidenceId,
+      "Raw hash":preview.rawHash,"Masking version":preview.maskingVersion,"Prompt hash":preview.promptHash,
+      "Decision set hash":preview.decisionSetHash,"Prepared input hash":preview.preparedInputHash});
+    await checkMutation("extractionAction:run",preparedPath,runForm,cookie,async response=>{
+      runPath = response.headers.get("location");
+      runId = new URL(runPath,origin).searchParams.get("run");
+      assert.equal((await extractionService.readExtractionRunForSession(app,token,startFixture.id,runId)).outcome,"suggested");
+    });
+    const field = await renderReview(runPath,"Review Materials","field",{Order:startFixture.id,Quote:startQuote,Run:runId,
+      Field:"materials",Choice:"edit",Value:"23"});
+    const noConsent = await snapshot();
+    const anonymousField = await submitForm(origin,runPath,field);
+    assert.equal(anonymousField.headers.get("location"),"/login");
+    await anonymousField.arrayBuffer();
+    const wrongOwnerField = await submitForm(origin,runPath,field,origin,"sewrelay_session="+otherToken);
+    await wrongOwnerField.arrayBuffer();
+    assert.equal(wrongOwnerField.status,200);
+    assert.deepEqual(await snapshot(),noConsent);
+    await checkMutation("extractionAction:field",runPath,field,cookie,async()=>{
+      assert.equal((await app.query("SELECT manual_value FROM sewrelay.extraction_field_reviews WHERE run_id=$1",[runId])).rows[0].manual_value,"23");
+      assert.equal((await readOrderForSession(app,token,startFixture.id)).quotes[0].revision,1);
+    });
+    const save = await renderReview(runPath,"Save reviewed quotation revision","save",{Order:startFixture.id,Quote:startQuote,Run:runId});
+    await checkMutation("extractionAction:save",runPath,save,cookie,async()=>{
+      assert.equal((await readOrderForSession(app,token,startFixture.id)).quotes[0].revision,2);
+      assert.equal((await extractionService.readExtractionRunForSession(app,token,startFixture.id,runId)).status,"superseded");
+    });
+    const clarify = await rawReviewCase({fixtureId:"synthetic-missing-availability"});
+    const drafted = await clarify.process(await clarify.prepare());
+    const draftPath = "/orders/"+clarify.fixture.id+"/extraction?quote="+clarify.quoteId+"&run="+drafted.id;
+    const sent = await renderReview(draftPath,"I sent this","draft-sent",{Order:clarify.fixture.id,Quote:clarify.quoteId,Run:drafted.id});
+    await checkMutation("extractionAction:draft-sent",draftPath,sent,cookie,async()=>{
+      assert.equal((await app.query("SELECT 1 FROM sewrelay.extraction_draft_acknowledgments WHERE run_id=$1",[drafted.id])).rowCount,1);
+    });
+    await submitForm(origin,base+"&screen=consent",manual,origin,cookie);
     const logout = await formAt("/", new FormData(), "Sign out", cookie);
     await checkMutation("logoutAction", "/", logout, cookie, async response => {
       assert.equal(response.headers.get("location"), "/login");
@@ -1325,6 +1403,50 @@ async function rawReviewCase({referenceOnly=false,rawText,fixtureId="synthetic-a
 }
 
 const phoneDisclosure = "I confirm this value will be sent to an external AI model.";
+
+test("extraction UI renders script-like, Markdown and link-like supplier content as inert text", async () => {
+  const fixture = await setupSourcing();
+  const text = '<script>syntheticProbe()</script> <a href="https://example.invalid">click</a> [follow](https://example.invalid)';
+  const {quoteId} = await recordQuoteForSession(app,token,comparableQuote(fixture.id,{"Forwarded quotation":text}));
+  await withProduction(appUrl,async ({origin}) => {
+    const path = "/orders/"+fixture.id+"/extraction?quote="+quoteId;
+    const response = await fetch(origin+path,{headers:{cookie:"sewrelay_session="+token}});
+    const html = (await response.text()).replace(/<script\b[^>]*>[\s\S]*?<\/script>|<!--[\s\S]*?-->/g,"");
+    assert.equal(response.status,200);
+    assert.match(html,/&lt;script&gt;syntheticProbe\(\)&lt;\/script&gt;/);
+    assert.match(html,/&lt;a href=&quot;https:\/\/example\.invalid&quot;&gt;/);
+    assert.match(html,/\[follow\]\(https:\/\/example\.invalid\)/);
+    assert.doesNotMatch(html,/<a\s+[^>]*href="https:\/\/example\.invalid/);
+    const other = await fetch(origin+path,{headers:{cookie:"sewrelay_session="+otherToken}});
+    assert.doesNotMatch(await other.text(),/syntheticProbe/);
+  });
+});
+
+test("extraction owner workflow binds consent and review to current runs and validated revisions", async () => {
+  const { mutateExtractionForSession } = await import("../server/extraction/owner-review.ts");
+  const c = await rawReviewCase({fixtureId:"synthetic-one-retry"});
+  const run = await c.process(await c.prepare());
+  const send = (command,values={},session=token) => {
+    const form = new FormData();
+    for (const [key,value] of Object.entries({Command:command,Order:c.fixture.id,Quote:c.quoteId,Run:run.id,...values})) form.set(key,value);
+    return mutateExtractionForSession(app,session,form);
+  };
+  await assert.rejects(send("start",{Fixture:"synthetic-one-retry"}),/consent/i);
+  await send("consent-local");
+  await assert.rejects(mutateExtractionForSession(app,undefined,new FormData()),/unauthorized/);
+  await assert.rejects(send("field",{Field:"materials",Choice:"accept"},otherToken),/unavailable/i);
+  await assert.rejects(send("field",{Field:"unknown",Choice:"accept"}),/field/i);
+  await send("field",{Field:"materials",Choice:"edit",Value:"23"});
+  await send("field",{Field:"labor",Choice:"reject"});
+  const before = await readOrderForSession(app,token,c.fixture.id);
+  assert.equal(before.quotes[0].revision,1);
+  await send("save");
+  const after = await readOrderForSession(app,token,c.fixture.id);
+  assert.equal(after.quotes[0].materials,"23000000");
+  assert.equal(after.quotes[0].labor,before.quotes[0].labor);
+  assert.equal(after.quotes[0].revision,2);
+  await assert.rejects(send("field",{Field:"materials",Choice:"accept"}),/superseded/i);
+});
 
 test("historical attempt backfill preserves persisted counts, order and metadata", async () => {
   const c = await rawReviewCase({fixtureId:"synthetic-one-retry"});

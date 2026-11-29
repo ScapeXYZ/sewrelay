@@ -105,6 +105,7 @@ export default async function OrderDetail({ params, searchParams }: {
         </details>}
         {order.state === "sourcing" && <Link className="button-link"
           href={`/orders/${order.id}/quotation?edit=${quote.id}`}>Revise quotation</Link>}
+        {" "}<Link className="button-link" href={`/orders/${order.id}/extraction?quote=${quote.id}`}>Extraction review</Link>
       </li>)}</ul> : <p>No supplier quotations yet.</p>}
       {order.state === "intake" && <p>Confirm intake to record supplier quotations.</p>}
       {order.state === "sourcing" && order.reference && <Link className="primary button-link"

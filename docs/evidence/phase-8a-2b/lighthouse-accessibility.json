@@ -1,0 +1,30 @@
+[
+  {
+    "chrome": "157.0.8103.51",
+    "failedAudits": [],
+    "screen": "review",
+    "score": 100.0,
+    "version": "13.6.0"
+  },
+  {
+    "chrome": "157.0.8103.51",
+    "failedAudits": [],
+    "screen": "consent",
+    "score": 100.0,
+    "version": "13.6.0"
+  },
+  {
+    "chrome": "157.0.8103.51",
+    "failedAudits": [],
+    "screen": "privacy",
+    "score": 100.0,
+    "version": "13.6.0"
+  },
+  {
+    "chrome": "157.0.8103.51",
+    "failedAudits": [],
+    "screen": "draft",
+    "score": 100.0,
+    "version": "13.6.0"
+  }
+]
