@@ -2,12 +2,24 @@
 
 **Execution LOCKED.** Planning only. Amendment baseline `8211082f534c9d89f1d0ba848952f46542a8c2e3`. Sources reviewed through 2026-11-27. All tests are proposed and unrun. [Phase 7A verification and evidence](evidence/phase-7a/verification-summary.md) · [Source register](SOURCES.md)
 
+## Future execution sequence
+
+Claude's latest ruling supersedes the earlier T00-first sequence. **M0, M1, T00 and T01 onward are gated.** Earlier research, evidence and Textile test definitions remain applicable to their respective checks.
+
+| Milestone | Future scope and exit criteria |
+| --- | --- |
+| M0 — Eligibility and budget | Record exact Altana track eligibility for the proposed team-wallet workflow, including the Loops entry wallet and ERC-8004 relationship and organizer attribution criteria. Record the user and Claude's explicit budget approval before any real action. The all-in ceiling is USD 5 equivalent across M1 and any M2 work, including fees and cleanup. No budget approval is recorded here. |
+| M1 — Altana core | After M0 passes and Claude authorizes the scope, use the team Altana wallet, register its ERC-8004 identity, and grant a capped, expiring session. Verify rejection of an unlisted contract, an over-cap attempt, an expired session and a revoked session. Prefer safe checks that avoid broadcasting rejected actions. On a valid session, make one capped team test payment that genuinely carries the intended tag. Decode the final mined transaction and successful nested intent and verify the tag occurs once in the intended location. Track organizer recognition separately. Use distinct authorized sessions where needed so no payment uses an expired or revoked session. |
+| M2 — Optional Textile | Run T00 and, if it passes, T01 only after M1 passes, time and budget remain, the applicable gates are satisfied and Claude authorizes each scope. Preserve the Textile pre-settlement checks and protections below. |
+
+The provisional Loops entry wallet is the team Altana wallet, pending actual registration feasibility. If registration through Altana fails, stop and report to Claude. Switching to a session-signer identity requires a new ruling. Each real action requires individual human approval. Label all mainnet operations as engineering test activity. They earn zero independent traction credit.
+
 ## Mandatory execution gates
 
 Require recorded evidence for each gate before execution. Planning does not satisfy any gate.
 
 1. Claude explicitly authorizes Phase 7B and the exact test scope.
-2. Steps 8 and 9 pass. Both are **OPEN** and independent supplier consent is **PENDING**.
+2. For the optional Textile phase, Steps 8 and 9 pass or receive an explicit revised ruling. Both are **OPEN** and independent supplier consent is **PENDING**. M1 is scoped to team engineering evidence and does not close either step.
 3. Required organizer clarifications arrive or Claude explicitly accepts and records the remaining risk. Step 4 remains pending. Resolve or record the disposition of Loops association, nested Altana attribution, Textile interoperability and actual ERC-8004 identity. x402 seller tagging is outside scope. Risk acceptance cannot replace sponsor facts needed to construct a safe transaction.
 4. The user and Claude approve the exact maximum budget and permitted actions. Each real financial action also requires human approval of the exact proposed operation.
 5. Confirm the owner signer, delegated wallet, isolated session signer and ERC-8004 architecture. The Loops-entered agent wallet must be the registrant. Claude withdrew the earlier dedicated builder-controlled registry owner default. The actual wallet and its Altana roles remain unresolved. Identify the production Celo delegation and Orchestrator and verify their deployment and behavior before relying on upstream enforcement.
@@ -58,7 +70,7 @@ For the conditional Textile proof path only, Altana documents `client.signOrderT
 
 ## T00 owner-proof and firm quote gate
 
-T00 is the first future compatibility check after the execution gates. It has no settlement or allowance step. Confirm the exact approved Altana wallet address on Celo 42220 and read its USD₮ balance before requesting the quote. The documented check requires balance at least equal to other committed sell-token amounts plus this gross exact input. Textile checks funding before maker solicitation and does not require an allowance for that check. Funding and any wallet provisioning needed to reach that state require separate approvals. [Textile proof of funds](https://fx-docs.textilecredit.com/api/v2/errors.html#proof-of-funds)
+T00 is the first compatibility check within optional M2 after M1 passes and the applicable gates are satisfied. It has no settlement or allowance step. Confirm the exact approved Altana wallet address on Celo 42220 and read its USD₮ balance before requesting the quote. The documented check requires balance at least equal to other committed sell-token amounts plus this gross exact input. Textile checks funding before maker solicitation and does not require an allowance for that check. Funding and any wallet provisioning needed to reach that state require separate approvals. [Textile proof of funds](https://fx-docs.textilecredit.com/api/v2/errors.html#proof-of-funds)
 
 Use the keyless F2 path with a locally owner-signed EIP-712 `TakerControl` v1 proof for the exact taker address. The domain uses `Textile Taker Control`, version `1`, and Celo chain ID. The message binds `taker: address`, `chainId: uint256`, `nonce: bytes32` (fresh random nonce) and `issuedAt: uint256` (Unix milliseconds within the documented 60-second clock window). Send the proof fields `nonce`, `issuedAt` and `signature` in `takerProof`. Confirm how Textile verifies the actual delegated address and what owner-generated envelope it accepts. An owner signature valid for a different address, a session-signed proof, or a partner API key does not satisfy this gate. Keep proof and signing material private. [Textile authentication](https://fx-docs.textilecredit.com/api/v2/authentication.html)
 
@@ -68,7 +80,7 @@ If T00 fails, stop and escalate to Claude. The candidate fallback is an owner-ex
 
 ## Test matrix
 
-Planned order is T00, then T02, T04, offline T05, T08 and the T06/T07 fixtures. Follow with deployed accounting preflight for T03 and T09 and any separately authorized deployed T05 check. Proceed to T01 only after required checks pass and Claude approves the exact settlement. Use a distinct separately authorized session if a pre-settlement revocation test consumed the first one. A revoked key must never be used for settlement. Complete T09 reconciliation and T10 verification from the authorized settlement evidence.
+For optional M2, start with T00 after M1 passes. Then run the applicable T02, T04, offline T05, T08 and T06/T07 checks, followed by deployed accounting preflight for T03 and T09 and any separately authorized deployed T05 check. Reuse M1 evidence only where it establishes the exact same property for the proposed M2 operation. Proceed to T01 only after required checks pass and Claude approves the exact settlement. Use a distinct separately authorized session if a pre-settlement revocation test consumed the first one. A revoked key must never be used for settlement. Complete T09 reconciliation and T10 verification from the authorized settlement evidence.
 
 Global prerequisites are all execution gates, exact operation approval for any write, confirmed deployment and verified read-only evidence setup. Start with fixtures and supported simulation, then verify chain state through C1. Negative tests are offline or simulation-only. Their standalone chain exposure is zero. Setup and cleanup that they observe are costed once in the budget.
 
@@ -89,6 +101,8 @@ Global prerequisites are all execution gates, exact operation approval for any w
 ## Proposed maximum budget
 
 **USD 5.00 equivalent total**, proposed by Claude for future review. Spending authority remains unapproved. Amounts below are planning allocations. No live exchange, Altana fee or firm Textile quote was obtained. Approve exact caps in each asset's atomic units using an agreed time-stamped rate. [Historical indicative preview](evidence/phase-7a/textile/README.md) · [Registry simulation](evidence/phase-7a/erc8004/README.md)
+
+The allocations below are retained from the earlier Textile-oriented plan. At M0, price the M1 payment principal, relay and teardown within the shared ceiling before requesting approval. After M1, any approved M2 budget must fit the actual unspent balance and preserve required cleanup and revocation reserves.
 
 | Component | USD-equivalent allocation | Cost confidence and basis |
 | --- | ---: | --- |

@@ -1,14 +1,17 @@
 # Implementation tracker
 
-The user's weighted implementation tracker uses a **100% total**. The current **60%** figure is the user's provisional estimate as of November 29, 2026. Individual weights and earned points were unavailable in the project record, so the 60% is recorded as supplied and cannot yet be independently recalculated.
+| Category | Weight | Earned |
+| --- | --- | --- |
+| Core schemas and validation | 10% | 10% |
+| Deterministic policy and approval integrity | 10% | 10% |
+| Application foundation and database | 10% | 10% |
+| Order intake and supplier quotations | 10% | 10% |
+| Agent extraction and planning | 10% | 5% |
+| Sourcing confirmation interface | 10% | 10% |
+| Textile FX integration | 10% | 0% |
+| Altana integration | 10% | 0% |
+| Independent pilot and evidence | 10% | 0% |
+| Security, documentation and presentation | 10% | 5% |
+| Total | 100% | 60% |
 
-| Workstream | Evidence to use when scoring |
-| --- | --- |
-| Core validation and policy | Deterministic application tests and exact monetary arithmetic. |
-| Owner workspace | Verified sign-in, intake, quotation revisions, comparison, policy and non-financial sourcing confirmations. |
-| UI foundation | Local production browser checks and screenshots. |
-| Extraction | Fixture extraction counts as offline engineering work. Live AI remains unverified. |
-| Sponsor integrations and attribution | Read-only checks and source reviews count as research. End-to-end settlement, organizer credit and ERC-8004 registration remain unverified or gated. |
-| Pilot and submission | No independent pilot was secured. A submission draft exists. Live jobs, payments, traction and savings have no supporting evidence. |
-
-When the individual weights are recorded, calculate each contribution as the workstream weight multiplied by verified completion for that workstream. The weights must sum to 100%. Keep this implementation estimate separate from the official judging weights.
+The non-gated readiness target is **70% by December 3, 2026, 18:00 WAT**. **80%** is conditional on a genuine verified sponsor integration. Only committed, tested and independently verified work earns credit. Fixture extraction earns offline engineering credit. Read-only sponsor checks earn no integration credit. This tracker is separate from the official judging weights.

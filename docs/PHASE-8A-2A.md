@@ -48,3 +48,45 @@ The first closeout database run passed 129 of 131 tests. Two administrative trun
 | Git diff checks and staged Gitleaks | Passed with no findings. |
 
 Apply migrations 001–009 for a fresh disposable database. The existing isolated test cluster received migration 009. The UI foundation was unchanged. See [tooling](TOOLING.md) and the [implementation tracker](IMPLEMENTATION-TRACKER.md).
+
+## Retrospective red/green regression replay
+
+Claude requested Superpowers regression evidence after the extraction changes were committed. The plugin was unavailable, so the red/green methodology was applied directly. This replay does not establish that the original implementation was developed test-first. The [same probe file](../test/extraction-replay.mjs) ran in both detached worktrees without any pipeline changes. Each worktree used a separate new database on the existing loopback PostgreSQL 16 cluster and the same installed dependency tree.
+
+Both `git worktree add` operations, both database creations, and all migrations exited 0. The commands below use `$root` for the scratch directory and `$pgBin` for the local PostgreSQL binaries. Credentials were supplied privately to PostgreSQL and the two replay URL variables.
+
+```powershell
+git worktree add --detach "$root/red" ec8eaf270c3b909cfe1df063f779bb6abeb8ccb6
+git worktree add --detach "$root/green" 6724c17d9032e10accfc1d7d59047100f46d830b
+# Repeat with $side set to red and green and set the two REPLAY_*_URL variables for that database.
+$tree = "$root/$side"
+$db = "sewrelay_replay_6724_$side"
+& "$pgBin/createdb.exe" -h 127.0.0.1 -p 55483 -U sewrelay_admin $db
+New-Item -ItemType Junction -Path "$tree/node_modules" -Target 'C:/dev/sewrelay/node_modules'
+foreach ($file in (Get-ChildItem "$tree/db/migrations/*.sql" | Sort-Object Name)) {
+  & "$pgBin/psql.exe" -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 55483 -U sewrelay_admin -d $db -f $file.FullName
+}
+Copy-Item test/extraction-replay.mjs "$tree/test/extraction-replay.mjs"
+node --test "$tree/test/extraction-replay.mjs"
+```
+
+| Named test | Previous implementation, migrations 001–008 | Corrected implementation, migrations 001–009 |
+| --- | --- | --- |
+| immutable extraction input evidence | `AssertionError [ERR_ASSERTION]: accepted suggestion has no input evidence ID` | Passed. Masked source and hash matched, restricted update and administrative delete were rejected. |
+| provider and prompt-version metadata | `AssertionError [ERR_ASSERTION]: no validation record links to the suggestion` | Passed. Provider, model marker and independently recalculated contract hash matched. |
+| validation outcome persistence | `AssertionError [ERR_ASSERTION]: manual fallback left no persisted outcome` | Passed. The rejected output, reason, timestamp and missing-field outcome persisted with no suggestion ID. |
+| grounded missing-information guidance | `AssertionError [ERR_ASSERTION]: absent availability was not reported` | Passed. Availability was identified as absent with no invented span or value. |
+| unsent supplier message draft | `AssertionError [ERR_ASSERTION]: no clarification draft was returned` | Passed. The clarification was saved as guidance and the quotation revision count remained one. |
+
+Node summaries were `tests 5, pass 0, fail 5` (exit 1) and `tests 5, pass 5, fail 0` (exit 0). Both runs reached the feature assertions using authenticated synthetic fixtures. The probe verified persisted draft-only behavior. The source review established that the fixture service has no sending path.
+
+| Full acceptance command | Exit | Observed output |
+| --- | ---: | --- |
+| `npm test` | 0 | `tests 89, pass 89, fail 0` |
+| `npm run test:db` | 0 | `tests 131, pass 131, fail 0` |
+| `npm run guard` through the acceptance scripts | 0 | `Dependency guard passed for 170 lockfile entries and the installed tree` |
+| `npm run guard:origin` through the acceptance scripts | 0 | `Origin coverage guard matched 13 production mutation checks` |
+| `npm run typecheck`, `npm run lint`, `npm run build` | 0 each | Typecheck and lint completed without diagnostics. The build emitted the production route table. |
+| `npm audit --json --registry=https://registry.npmjs.org` | 0 | `vulnerabilities: {}`, total 0 |
+| `git diff --check`, `git diff --cached --check` | 0 each | No whitespace errors. |
+| `gitleaks git --staged --redact --no-banner .` | 0 | `no leaks found` |
