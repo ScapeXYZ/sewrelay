@@ -12,7 +12,8 @@ import { mutateSourcingForSession, readSourcingForSession } from "../server/sour
 import { saveRecipientForSession } from "../server/recipients.ts";
 import { buildSourcingReview } from "../server/sourcing-review.ts";
 import { paymentAuthorizationBoundary } from "../server/authorization-boundary.ts";
-import { listFixtureSuggestionsForSession, listFixtureValidationForSession, storeFixtureSuggestionForSession } from "../server/extraction/service.ts";
+import { listFixtureSuggestionsForSession, listFixtureValidationForSession, storeFixtureSuggestionForSession } from "./extraction-legacy-fixture.ts";
+import * as legacyExtractionService from "./extraction-legacy-fixture.ts";
 import * as extractionService from "../server/extraction/service.ts";
 import { canonicalFixtureContract, fixtureContract, maskingVersion, maskPrivateText, recordedFixture } from "../server/extraction/provider.ts";
 
@@ -1231,12 +1232,12 @@ test("fixture ambiguity review is owner-only and original values stay out of aud
   assert.equal(run.suggestion_id,null);
   assert.deepEqual(run.attempt_log,[]);
   assert.doesNotMatch(JSON.stringify([blocked,run]),/08015550100|12345678901|801 555/);
-  const review = await extractionService.readFixtureAmbiguityForSession(app,token,fixture.id,blocked.evidenceId);
+  const review = await legacyExtractionService.readFixtureAmbiguityForSession(app,token,fixture.id,blocked.evidenceId);
   assert.equal(review.warning.code,"ambiguous_sensitive_value");
   assert.match(review.text,/Materials: 08015550100\nLabour: 12345678901/);
   assert.doesNotMatch(review.text,/801 555/);
-  assert.equal(await extractionService.readFixtureAmbiguityForSession(app,otherToken,fixture.id,blocked.evidenceId),null);
-  await assert.rejects(extractionService.readFixtureAmbiguityForSession(app,undefined,fixture.id,blocked.evidenceId),/unauthorized/);
+  assert.equal(await legacyExtractionService.readFixtureAmbiguityForSession(app,otherToken,fixture.id,blocked.evidenceId),null);
+  await assert.rejects(legacyExtractionService.readFixtureAmbiguityForSession(app,undefined,fixture.id,blocked.evidenceId),/unauthorized/);
   assert.deepEqual(await listFixtureSuggestionsForSession(app,token,fixture.id),[]);
   assert.deepEqual(await readOrderForSession(app,token,fixture.id),before);
 });
@@ -1248,13 +1249,13 @@ test("flag-and-hold stores exact private spans and immutable owner decisions bef
   const request = {orderId:fixture.id,expectedRevision:1,quoteId,expectedQuoteRevision:1,fixtureId:"synthetic-ambiguous-business-amount"};
   const before = await readOrderForSession(app,token,fixture.id);
   const blocked = await storeFixtureSuggestionForSession(app,token,request);
-  const read = (session = token) => extractionService.readFixtureAmbiguityForSession(app,session,fixture.id,blocked.evidenceId);
+  const read = (session = token) => legacyExtractionService.readFixtureAmbiguityForSession(app,session,fixture.id,blocked.evidenceId);
   const review = await read();
   assert.ok(review.sourceHash,"owner review is missing bound private evidence");
   assert.deepEqual(review.spans.map(({kind,value}) => [kind,value]),[
     ["ambiguous","08015550100"],["ambiguous","12345678901"],["phone","+234 801 555 0100"],
   ]);
-  const { recordFixtureAmbiguityDecisionForSession:record, prepareFixtureInputForSession:prepare } = extractionService;
+  const { recordFixtureAmbiguityDecisionForSession:record, prepareFixtureInputForSession:prepare } = legacyExtractionService;
   const decision = (span,choice) => ({orderId:fixture.id,evidenceId:blocked.evidenceId,
     sourceHash:review.sourceHash,maskingVersion:review.maskingVersion,start:span.start,end:span.end,value:span.value,choice});
   const first = decision(review.spans[0],"keep_business");
@@ -1297,4 +1298,122 @@ test("flag-and-hold stores exact private spans and immutable owner decisions bef
   await reviseQuoteForSession(app,token,quoteEdit(form,fixture.id,quoteId));
   await assert.rejects(record(app,token,first),/revision changed/i);
   await assert.rejects(ready(),/revision changed/i);
+});
+
+async function rawReviewCase({referenceOnly=false,rawText} = {}) {
+  const fixture = await setupSourcing();
+  const fixtureId = "synthetic-ambiguous-business-amount";
+  const raw = referenceOnly ? "" : rawText ?? recordedFixture(fixtureId).source;
+  const form = comparableQuote(fixture.id,{"Forwarded quotation":raw});
+  const {quoteId} = await recordQuoteForSession(app,token,form);
+  const request = {orderId:fixture.id,expectedRevision:1,quoteId,expectedQuoteRevision:1,fixtureId};
+  const start = extractionService.startRawQuotationExtractionForSession;
+  const reviewReader = extractionService.readRawQuotationReviewForSession;
+  const opened = await start(app,token,request);
+  const read = (session=token,db=app) => reviewReader(db,session,fixture.id,opened.evidenceId);
+  const decision = async (index,fields={}) => {
+    const review = await read();
+    const span = review.spans[index];
+    return {orderId:fixture.id,evidenceId:opened.evidenceId,rawEvidenceId:review.rawEvidenceId,rawHash:review.rawHash,
+      maskingVersion:review.maskingVersion,start:span.start,end:span.end,spanHash:span.spanHash,choice:"keep_business",...fields};
+  };
+  const record = (input,session=token) => extractionService.recordRawQuotationDecisionForSession(app,session,input);
+  const prepare = () => extractionService.prepareRawQuotationInputForSession(app,token,fixture.id,opened.evidenceId);
+  const process = binding => extractionService.processRawQuotationFixtureForSession(app,token,{orderId:fixture.id,evidenceId:opened.evidenceId,...binding});
+  return {fixture,quoteId,form,raw,opened,read,decision,record,prepare,process};
+}
+
+const phoneDisclosure = "I confirm this value will be sent to an external AI model.";
+
+test("raw evidence: original stored quotation and independently verified UTF-8 hash", async () => {
+  const c = await rawReviewCase({rawText:"  Synthetic quotation \u2702\r\nMaterials: 08015550100\r\n "});
+  const review = await c.read();
+  const saved = (await readOrderForSession(app,token,c.fixture.id)).quotes[0];
+  assert.equal(review.rawEvidenceId,saved.evidence_id);
+  assert.equal(review.rawText,c.raw);
+  assert.equal(review.rawHash,createHash("sha256").update(c.raw,"utf8").digest("hex"));
+  const corrupt = {query:async (sql,args) => {
+    const result = await app.query(sql,args);
+    return {...result,rows:result.rows.map(row => typeof row.raw_text === "string" ? {...row,raw_text:row.raw_text+" altered"} : row)};
+  }};
+  await assert.rejects(c.read(token,corrupt),/Raw evidence hash mismatch/);
+});
+
+test("raw evidence: reference-only quotations use manual fallback", async () => {
+  const c = await rawReviewCase({referenceOnly:true});
+  assert.deepEqual(c.opened,{status:"manual_fallback",reason:"raw_evidence_required",attempts:0});
+});
+
+test("raw decisions: reject invalid offsets and span hashes", async () => {
+  const c = await rawReviewCase();
+  const valid = await c.decision(0);
+  const review = await c.read();
+  assert.equal(valid.spanHash,createHash("sha256").update(review.rawText.slice(valid.start,valid.end),"utf8").digest("hex"));
+  await assert.rejects(c.record({...valid,spanHash:"0".repeat(64)}),/Invalid owner decision/);
+  await assert.rejects(c.record({...valid,start:valid.start+1}),/Invalid owner decision/);
+  await assert.rejects(c.record({...valid,rawHash:"1".repeat(64)}),/Invalid owner decision/);
+});
+
+test("raw decisions: immutable supersession and latest decision wins", async () => {
+  const c = await rawReviewCase();
+  const input = await c.decision(0);
+  const first = await c.record(input);
+  await c.record(await c.decision(1,{choice:"mask_private"}));
+  const before = await c.prepare();
+  assert.match(before.text,/Materials: 08015550100/);
+  const changed = {...input,choice:"mask_private",supersededDecisionId:first.id};
+  const [second,replay] = await Promise.all([c.record(changed),c.record(changed)]);
+  assert.deepEqual(second,replay);
+  assert.notEqual(second.id,first.id);
+  assert.equal(second.supersededDecisionId,first.id);
+  assert.doesNotMatch((await c.prepare()).text,/08015550100/);
+  await assert.rejects(c.record({...changed,choice:"keep_business",supersededDecisionId:randomUUID()}),/supersession/i);
+  const {rows} = await admin.query("SELECT id,choice FROM sewrelay.extraction_raw_decisions WHERE id=ANY($1)",[[first.id,second.id]]);
+  assert.equal(rows.length,2);
+  assert.equal(rows.find(row => row.id===first.id).choice,"keep_business");
+  await assert.rejects(app.query("UPDATE sewrelay.extraction_raw_decisions SET choice='mask_private' WHERE id=$1",[first.id]),{code:"42501"});
+  await assert.rejects(app.query("DELETE FROM sewrelay.extraction_raw_decisions WHERE id=$1",[first.id]),{code:"42501"});
+  await assert.rejects(admin.query("DELETE FROM sewrelay.extraction_raw_decisions WHERE id=$1",[first.id]),{code:"55000"});
+  await reviseQuoteForSession(app,token,quoteEdit(c.form,c.fixture.id,c.quoteId));
+  await assert.rejects(c.record(changed),/revision changed/i);
+});
+
+test("raw decisions: phone override requires explicit external-AI confirmation and owner session", async () => {
+  const c = await rawReviewCase();
+  const phone = await c.decision(2);
+  await assert.rejects(c.record(phone),/external AI confirmation required/i);
+  assert.equal(await c.read(otherToken),null);
+  await assert.rejects(c.record({...phone,externalAiConfirmation:phoneDisclosure},otherToken),/unavailable/i);
+  await assert.rejects(extractionService.recordRawQuotationDecisionForSession(app,undefined,phone),/unauthorized/);
+  const kept = await c.record({...phone,externalAiConfirmation:phoneDisclosure});
+  assert.equal(kept.externalAiConfirmation,phoneDisclosure);
+  const {rows:[stored]} = await admin.query("SELECT external_ai_confirmation FROM sewrelay.extraction_raw_decisions WHERE id=$1",[kept.id]);
+  assert.equal(stored.external_ai_confirmation,phoneDisclosure);
+});
+
+test("raw runs: incomplete hold has zero calls and changed decision invalidates exact prepared input", async () => {
+  const c = await rawReviewCase();
+  const firstInput = await c.decision(0);
+  const first = await c.record(firstInput);
+  assert.deepEqual(await c.process({}),{status:"held",remaining:1,attempts:0});
+  const count = async () => (await admin.query("SELECT count(*)::int AS n FROM sewrelay.extraction_raw_runs WHERE evidence_id=$1",[c.opened.evidenceId])).rows[0].n;
+  assert.equal(await count(),0);
+  await c.record(await c.decision(1,{choice:"mask_private"}));
+  const previous = await c.prepare();
+  assert.equal(previous.preparedInputHash,createHash("sha256").update(previous.text,"utf8").digest("hex"));
+  const executed = await c.process(previous);
+  assert.equal(executed.attempts,1);
+  assert.equal(executed.preparedInputHash,previous.preparedInputHash);
+  assert.equal(executed.rawHash,previous.rawHash);
+  assert.equal(executed.decisionSetHash,previous.decisionSetHash);
+  assert.equal(executed.promptHash,previous.promptHash);
+  assert.equal(executed.maskingVersion,previous.maskingVersion);
+  await c.record({...firstInput,choice:"mask_private",supersededDecisionId:first.id});
+  const latest = await c.prepare();
+  assert.notEqual(latest.decisionSetHash,previous.decisionSetHash);
+  assert.notEqual(latest.preparedInputHash,previous.preparedInputHash);
+  await assert.rejects(c.process(previous),/prepared input changed/i);
+  assert.equal(await count(),1);
+  assert.equal((await c.process(latest)).preparedInputHash,latest.preparedInputHash);
+  assert.equal(await count(),2);
 });

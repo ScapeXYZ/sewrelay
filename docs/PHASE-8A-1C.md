@@ -59,7 +59,7 @@ Local Chrome verified the registry and exact sourcing confirmation review using 
 
 ### Independent PostgreSQL rerun
 
-For the current suite, follow the [updated migration requirements](PHASE-8A-2A.md#database-rerun). The migration counts below describe the 8A.1c verification.
+For the current suite, follow the [updated migration requirements](PHASE-8A-2A.md#raw-integrity-database-rerun). The migration counts below describe the 8A.1c verification.
 
 The existing disposable cluster uses PostgreSQL 16.16 on `127.0.0.1:55483`. Its directory is `%LOCALAPPDATA%\Temp\sewrelay-pg16-f7619d7232544c149786fd471f92c1cb`, with the cluster in `data` and portable binaries in `pgsql\bin`. The existing `sewrelay_foundation` database was verified at that address with migration 007 applied, a restricted `sewrelay_local` login, and zero non-synthetic owners. Migrations 001–007 are already applied in that database. For a fresh disposable cluster, use the [bootstrap procedures](PHASE-8A-1B.md#reproduce-locally) and apply all seven migrations in order exactly once.
 

@@ -184,3 +184,67 @@ For a fresh disposable PostgreSQL 16 database, apply migrations **001–011** in
 | Git diff checks and staged Gitleaks | 0 each | No whitespace errors or secret findings. |
 
 All 230 baseline tests and the fixture corpus were retained. Evidence came from the local Node test runner, PostgreSQL, Git and Gitleaks.
+
+## Original raw evidence and decision integrity
+
+Baseline `523bcd3eec88f1b1d41f1022644568dcffa0b341`. Six database regressions were written and executed before implementation. The classification rows were independently named and already passed at baseline. All test content was synthetic.
+
+The [raw review service](../server/extraction/raw-review.ts) reads the original immutable quotation evidence row for the authenticated owner and current revisions. It recomputes the UTF-8 SHA-256 before deriving any spans. Reference-only quotations return manual fallback without a run. [Migration 012](../db/migrations/012_raw_extraction_integrity.sql) binds the raw row, raw hash, masking version and exact order and quotation revisions to the redacted input. Existing fixture records were preserved without raw links. The old fixture-only write and review paths were moved into the [synthetic regression harness](../test/extraction-legacy-fixture.ts). The server entry point exports the raw-backed operations.
+
+The service derives each span hash from the verified original substring. Decision changes append a superseding record after locking the owner order and rechecking current revisions. Database uniqueness and foreign keys prevent a branch or a link to another span or owner. The latest unsuperseded decision wins. Keeping a default-masked phone requires the separate confirmation **“I confirm this value will be sent to an external AI model.”** The exact confirmation is stored with the decision. Running recorded fixtures performs no external transfer.
+
+The decision-set hash is SHA-256 over UTF-8 JSON containing the domain `sewrelay-effective-decisions/v1` and offset-sorted arrays of start, end, span hash, choice, effective decision ID and confirmation. The prepared input hash is the SHA-256 of the exact prepared UTF-8 text. Before fixture processing, the server recomputes both hashes plus the raw hash, masking version and prompt-contract hash under the same order lock. An unresolved span returns zero attempts and creates no run. A changed decision invalidates the previous binding. The fixture boundary hashes the text it actually consumes for grounding. Historical run receipts remain immutable. There is no live provider adapter.
+
+### Test-first database evidence
+
+The command `node --test --test-name-pattern '^raw (evidence|decisions|runs):' test/postgres.integration.mjs` returned `tests 6, pass 0, fail 6` (exit 1) before implementation and `tests 6, pass 6, fail 0` (exit 0) afterward on PostgreSQL 16.16.
+
+| Exact test name | Red output | Green |
+| --- | --- | --- |
+| raw evidence: original stored quotation and independently verified UTF-8 hash | Strict equality failed because the raw evidence ID was `undefined`. | Passed. Exact Unicode and CRLF input and the recalculated hash matched. A corrupted read was rejected. |
+| raw evidence: reference-only quotations use manual fallback | Strict equality failed because the baseline returned `ambiguous_sensitive_value` instead of `raw_evidence_required`. | Passed. |
+| raw decisions: reject invalid offsets and span hashes | `TypeError: Cannot read properties of undefined (reading 'slice')`. The raw text was absent. | Passed. |
+| raw decisions: immutable supersession and latest decision wins | `TypeError: extractionService.recordRawQuotationDecisionForSession is not a function`. | Passed. Includes app-role update and delete denial and stale revision rejection. |
+| raw decisions: phone override requires explicit external-AI confirmation and owner session | Same missing decision entry point. | Passed. Includes cross-owner and anonymous denial. |
+| raw runs: incomplete hold has zero calls and changed decision invalidates exact prepared input | Same missing decision entry point. | Passed. Both successful fixture invocations recorded the exact binding. The stale binding created no run. |
+
+### Classification results
+
+`node --test --test-name-pattern '^classification:' test/extraction.test.mjs` returned `tests 15, pass 15, fail 0` (exit 0) at baseline. The same named tests passed in the complete offline run.
+
+| Exact test name | Result |
+| --- | --- |
+| classification: grouped naira symbol | PASS |
+| classification: grouped naira suffix | PASS |
+| classification: ungrouped naira symbol | PASS |
+| classification: ungrouped NGN prefix | PASS |
+| classification: unqualified seven-digit amount | PASS |
+| classification: unformatted 10-digit value | PASS |
+| classification: unformatted 11-digit value | PASS |
+| classification: unformatted 12-digit value | PASS |
+| classification: unformatted 13-digit value | PASS |
+| classification: Nigeria +234 phone | PASS |
+| classification: Nigeria leading-zero phone | PASS |
+| classification: email address | PASS |
+| classification: order number | PASS |
+| classification: date | PASS |
+| classification: quantity | PASS |
+
+### Raw integrity database rerun
+
+Apply migrations **001–012** in order for a fresh disposable database. All twelve migrations exited 0 in a fresh PostgreSQL 16 database. For a database already at 011, run `psql -X -v ON_ERROR_STOP=1 -f db/migrations/012_raw_extraction_integrity.sql` as the database owner. Upgrade verification preserved the counts and checksums of 57 historical input records and 57 historical validation runs. Then build and run `npm run test:db` using the [isolated connection setup](PHASE-8A-1C.md#independent-postgresql-rerun). Keep both test connections and credentials private.
+
+### Full acceptance
+
+The first typecheck exited 2 with TS7053 because TypeScript inferred a possible `remaining` key in the ready binding. The explicit held/ready union resolved the error. The final rerun returned the results below.
+
+| Check | Exit | Actual result |
+| --- | ---: | --- |
+| `npm test` | 0 | `tests 114, pass 114, fail 0` |
+| `npm run test:db` | 0 | `tests 139, pass 139, fail 0` |
+| Dependency and origin coverage guards | 0 each | 170 lockfile entries and 13 production mutation checks. |
+| Typecheck, lint and production build | 0 each | No diagnostics. Production routes generated. |
+| npm audit | 0 | Zero known vulnerabilities reported. |
+| Git diff checks and staged Gitleaks | 0 each | No whitespace errors or secret findings. |
+
+All 232 baseline tests and the original fixture corpus were retained. The new tests and migration checks ran locally using Node, the PostgreSQL 16.16 test cluster, Git and Gitleaks. No real evidence or credentials were passed to a provider or plugin.

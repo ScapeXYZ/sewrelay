@@ -6,8 +6,29 @@ import { canonicalFixtureContract, fixtureContract, fixturePromptHash, maskPriva
 import { missingInformation } from "../server/extraction/grounding.ts";
 import * as provider from "../server/extraction/provider.ts";
 import { verifySuggestion } from "../server/extraction/grounding.ts";
-import { storeFixtureSuggestionForSession } from "../server/extraction/service.ts";
+import { storeFixtureSuggestionForSession } from "./extraction-legacy-fixture.ts";
 import { maskExtractionInput } from "../server/extraction/masking.ts";
+
+for (const [name,source,expected] of [
+  ["grouped naira symbol","\u20a61,500,000","preserved"],
+  ["grouped naira suffix","1,500,000 naira","preserved"],
+  ["ungrouped naira symbol","\u20a61500000","preserved"],
+  ["ungrouped NGN prefix","NGN 1500000","preserved"],
+  ["unqualified seven-digit amount","1500000","preserved"],
+  ...[10,11,12,13].map(length => [`unformatted ${length}-digit value`,"1234567890123".slice(0,length),"held"]),
+  ["Nigeria +234 phone","+234 801 555 0100","masked"],
+  ["Nigeria leading-zero phone","08015550100","masked"],
+  ["email address","synthetic@example.invalid","masked"],
+  ["order number","Order number: 08015550100","preserved"],
+  ["date","Delivery: 2035-12-10","preserved"],
+  ["quantity","Quantity: 12345678901","preserved"],
+]) {
+  test("classification: "+name,() => {
+    const result = maskExtractionInput(source);
+    assert.equal(result.text,expected === "preserved" ? source : "*".repeat(source.length));
+    assert.equal(Boolean(result.warning),expected === "held");
+  });
+}
 
 const fixtures = JSON.parse(readFileSync(new URL("../server/extraction/recorded.json",import.meta.url),"utf8"));
 const context = { orderId:"synthetic-order", orderRevision:1, quoteId:"synthetic-existing-quote",

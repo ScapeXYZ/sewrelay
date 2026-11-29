@@ -27,14 +27,34 @@ function fallback(reason: Failure, attempts: number) {
   return { status:"manual_fallback" as const, reason, attempts };
 }
 
+export function detectsFixtureInjection(source:string) {
+  return injection.some(rule => rule.test(source.normalize("NFKC").replace(/[\u200B-\u200F\uFEFF]/gu,"")));
+}
+
 export function runFixtureExtraction(id: string, source: string, context: ExtractionContext,
   recordAttempt?: (attempt: ValidationAttempt) => void) {
   if (typeof source !== "string" || source.length > 8000) return fallback("unknown_fixture",0);
-  if (injection.some(rule => rule.test(source.normalize("NFKC").replace(/[\u200B-\u200F\uFEFF]/gu,"")))) {
+  if (detectsFixtureInjection(source)) {
     return fallback("injection_detected",0);
   }
   const {text:masked,warning} = maskExtractionInput(source);
   if (warning) return {...fallback(warning.code,0),warning};
+  return consumeFixture(id,source,masked,context,recordAttempt);
+}
+
+// The caller has verified the raw evidence and owner decisions in a locked transaction.
+export function runPreparedQuotationFixture(id:string, raw:string, prepared:string, context:ExtractionContext) {
+  const preparedInputHash = createHash("sha256").update(prepared,"utf8").digest("hex");
+  const result = prepared.length !== raw.length || raw.length > 8000 || recordedFixture(id)?.kind !== "quotation"
+    ? fallback("unknown_fixture",0)
+    : detectsFixtureInjection(raw) || detectsFixtureInjection(prepared)
+      ? fallback("injection_detected",0)
+      : consumeFixture(id,raw,prepared,context);
+  return {result,preparedInputHash};
+}
+
+function consumeFixture(id:string, source:string, masked:string, context:ExtractionContext,
+  recordAttempt?: (attempt: ValidationAttempt) => void) {
   const fixture = recordedFixture(id);
   if (!fixture || source !== fixture.source) return fallback("unknown_fixture",0);
   const kind = extractionKind(fixture.kind,"fixture kind");
