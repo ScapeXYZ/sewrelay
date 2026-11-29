@@ -1,0 +1,692 @@
+[
+  {
+    "state": "clean",
+    "label": "Grounded review",
+    "screenshots": [
+      {
+        "viewportWidth": 360,
+        "file": "clean-360.png",
+        "pixels": [
+          360,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 768,
+        "file": "clean-768.png",
+        "pixels": [
+          768,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 1280,
+        "file": "clean-1280.png",
+        "pixels": [
+          1280,
+          900
+        ]
+      }
+    ]
+  },
+  {
+    "state": "empty",
+    "label": "No pasted source",
+    "screenshots": [
+      {
+        "viewportWidth": 360,
+        "file": "empty-360.png",
+        "pixels": [
+          360,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 768,
+        "file": "empty-768.png",
+        "pixels": [
+          768,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 1280,
+        "file": "empty-1280.png",
+        "pixels": [
+          1280,
+          900
+        ]
+      }
+    ]
+  },
+  {
+    "state": "review-unavailable",
+    "label": "Unavailable review run",
+    "screenshots": [
+      {
+        "viewportWidth": 360,
+        "file": "review-unavailable-360.png",
+        "pixels": [
+          360,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 768,
+        "file": "review-unavailable-768.png",
+        "pixels": [
+          768,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 1280,
+        "file": "review-unavailable-1280.png",
+        "pixels": [
+          1280,
+          900
+        ]
+      }
+    ]
+  },
+  {
+    "state": "missing-consent",
+    "label": "Processing blocked without consent",
+    "screenshots": [
+      {
+        "viewportWidth": 360,
+        "file": "missing-consent-360.png",
+        "pixels": [
+          360,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 768,
+        "file": "missing-consent-768.png",
+        "pixels": [
+          768,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 1280,
+        "file": "missing-consent-1280.png",
+        "pixels": [
+          1280,
+          900
+        ]
+      }
+    ]
+  },
+  {
+    "state": "consent-empty",
+    "label": "Consent, no choice",
+    "screenshots": [
+      {
+        "viewportWidth": 360,
+        "file": "consent-empty-360.png",
+        "pixels": [
+          360,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 768,
+        "file": "consent-empty-768.png",
+        "pixels": [
+          768,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 1280,
+        "file": "consent-empty-1280.png",
+        "pixels": [
+          1280,
+          900
+        ]
+      }
+    ]
+  },
+  {
+    "state": "consent-recorded",
+    "label": "Consent, local choice recorded",
+    "screenshots": [
+      {
+        "viewportWidth": 360,
+        "file": "consent-recorded-360.png",
+        "pixels": [
+          360,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 768,
+        "file": "consent-recorded-768.png",
+        "pixels": [
+          768,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 1280,
+        "file": "consent-recorded-1280.png",
+        "pixels": [
+          1280,
+          900
+        ]
+      }
+    ]
+  },
+  {
+    "state": "privacy-hold",
+    "label": "Privacy, two unresolved values",
+    "screenshots": [
+      {
+        "viewportWidth": 360,
+        "file": "privacy-hold-360.png",
+        "pixels": [
+          360,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 768,
+        "file": "privacy-hold-768.png",
+        "pixels": [
+          768,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 1280,
+        "file": "privacy-hold-1280.png",
+        "pixels": [
+          1280,
+          900
+        ]
+      }
+    ]
+  },
+  {
+    "state": "privacy-ready",
+    "label": "Privacy, prepared input",
+    "screenshots": [
+      {
+        "viewportWidth": 360,
+        "file": "privacy-ready-360.png",
+        "pixels": [
+          360,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 768,
+        "file": "privacy-ready-768.png",
+        "pixels": [
+          768,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 1280,
+        "file": "privacy-ready-1280.png",
+        "pixels": [
+          1280,
+          900
+        ]
+      }
+    ]
+  },
+  {
+    "state": "privacy-unavailable",
+    "label": "Privacy, unavailable evidence",
+    "screenshots": [
+      {
+        "viewportWidth": 360,
+        "file": "privacy-unavailable-360.png",
+        "pixels": [
+          360,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 768,
+        "file": "privacy-unavailable-768.png",
+        "pixels": [
+          768,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 1280,
+        "file": "privacy-unavailable-1280.png",
+        "pixels": [
+          1280,
+          900
+        ]
+      }
+    ]
+  },
+  {
+    "state": "draft",
+    "label": "Supplier draft available",
+    "screenshots": [
+      {
+        "viewportWidth": 360,
+        "file": "draft-360.png",
+        "pixels": [
+          360,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 768,
+        "file": "draft-768.png",
+        "pixels": [
+          768,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 1280,
+        "file": "draft-1280.png",
+        "pixels": [
+          1280,
+          900
+        ]
+      }
+    ]
+  },
+  {
+    "state": "draft-sent",
+    "label": "Owner recorded sending the draft",
+    "screenshots": [
+      {
+        "viewportWidth": 360,
+        "file": "draft-sent-360.png",
+        "pixels": [
+          360,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 768,
+        "file": "draft-sent-768.png",
+        "pixels": [
+          768,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 1280,
+        "file": "draft-sent-1280.png",
+        "pixels": [
+          1280,
+          900
+        ]
+      }
+    ]
+  },
+  {
+    "state": "draft-history",
+    "label": "Historical draft acknowledgment",
+    "screenshots": [
+      {
+        "viewportWidth": 360,
+        "file": "draft-history-360.png",
+        "pixels": [
+          360,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 768,
+        "file": "draft-history-768.png",
+        "pixels": [
+          768,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 1280,
+        "file": "draft-history-1280.png",
+        "pixels": [
+          1280,
+          900
+        ]
+      }
+    ]
+  },
+  {
+    "state": "draft-empty",
+    "label": "No supplier draft",
+    "screenshots": [
+      {
+        "viewportWidth": 360,
+        "file": "draft-empty-360.png",
+        "pixels": [
+          360,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 768,
+        "file": "draft-empty-768.png",
+        "pixels": [
+          768,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 1280,
+        "file": "draft-empty-1280.png",
+        "pixels": [
+          1280,
+          900
+        ]
+      }
+    ]
+  },
+  {
+    "state": "supplier-warning",
+    "label": "Supplier injection warning",
+    "screenshots": [
+      {
+        "viewportWidth": 360,
+        "file": "supplier-warning-360.png",
+        "pixels": [
+          360,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 768,
+        "file": "supplier-warning-768.png",
+        "pixels": [
+          768,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 1280,
+        "file": "supplier-warning-1280.png",
+        "pixels": [
+          1280,
+          900
+        ]
+      }
+    ]
+  },
+  {
+    "state": "model-warning",
+    "label": "Model injection warning",
+    "screenshots": [
+      {
+        "viewportWidth": 360,
+        "file": "model-warning-360.png",
+        "pixels": [
+          360,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 768,
+        "file": "model-warning-768.png",
+        "pixels": [
+          768,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 1280,
+        "file": "model-warning-1280.png",
+        "pixels": [
+          1280,
+          900
+        ]
+      }
+    ]
+  },
+  {
+    "state": "rejected-claim",
+    "label": "Rejected claim evidence",
+    "screenshots": [
+      {
+        "viewportWidth": 360,
+        "file": "rejected-claim-360.png",
+        "pixels": [
+          360,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 768,
+        "file": "rejected-claim-768.png",
+        "pixels": [
+          768,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 1280,
+        "file": "rejected-claim-1280.png",
+        "pixels": [
+          1280,
+          900
+        ]
+      }
+    ]
+  },
+  {
+    "state": "history-owner",
+    "label": "Superseded by owner decision",
+    "screenshots": [
+      {
+        "viewportWidth": 360,
+        "file": "history-owner-360.png",
+        "pixels": [
+          360,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 768,
+        "file": "history-owner-768.png",
+        "pixels": [
+          768,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 1280,
+        "file": "history-owner-1280.png",
+        "pixels": [
+          1280,
+          900
+        ]
+      }
+    ]
+  },
+  {
+    "state": "history-quotation",
+    "label": "Superseded by quotation evidence",
+    "screenshots": [
+      {
+        "viewportWidth": 360,
+        "file": "history-quotation-360.png",
+        "pixels": [
+          360,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 768,
+        "file": "history-quotation-768.png",
+        "pixels": [
+          768,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 1280,
+        "file": "history-quotation-1280.png",
+        "pixels": [
+          1280,
+          900
+        ]
+      }
+    ]
+  },
+  {
+    "state": "history-order",
+    "label": "Superseded by order revision",
+    "screenshots": [
+      {
+        "viewportWidth": 360,
+        "file": "history-order-360.png",
+        "pixels": [
+          360,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 768,
+        "file": "history-order-768.png",
+        "pixels": [
+          768,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 1280,
+        "file": "history-order-1280.png",
+        "pixels": [
+          1280,
+          900
+        ]
+      }
+    ]
+  },
+  {
+    "state": "loading-review",
+    "label": "Loading review",
+    "screenshots": [
+      {
+        "viewportWidth": 360,
+        "file": "loading-review-360.png",
+        "pixels": [
+          360,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 768,
+        "file": "loading-review-768.png",
+        "pixels": [
+          768,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 1280,
+        "file": "loading-review-1280.png",
+        "pixels": [
+          1280,
+          900
+        ]
+      }
+    ]
+  },
+  {
+    "state": "loading-privacy",
+    "label": "Loading privacy",
+    "screenshots": [
+      {
+        "viewportWidth": 360,
+        "file": "loading-privacy-360.png",
+        "pixels": [
+          360,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 768,
+        "file": "loading-privacy-768.png",
+        "pixels": [
+          768,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 1280,
+        "file": "loading-privacy-1280.png",
+        "pixels": [
+          1280,
+          900
+        ]
+      }
+    ]
+  },
+  {
+    "state": "loading-consent",
+    "label": "Loading consent",
+    "screenshots": [
+      {
+        "viewportWidth": 360,
+        "file": "loading-consent-360.png",
+        "pixels": [
+          360,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 768,
+        "file": "loading-consent-768.png",
+        "pixels": [
+          768,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 1280,
+        "file": "loading-consent-1280.png",
+        "pixels": [
+          1280,
+          900
+        ]
+      }
+    ]
+  },
+  {
+    "state": "loading-draft",
+    "label": "Loading draft",
+    "screenshots": [
+      {
+        "viewportWidth": 360,
+        "file": "loading-draft-360.png",
+        "pixels": [
+          360,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 768,
+        "file": "loading-draft-768.png",
+        "pixels": [
+          768,
+          900
+        ]
+      },
+      {
+        "viewportWidth": 1280,
+        "file": "loading-draft-1280.png",
+        "pixels": [
+          1280,
+          900
+        ]
+      }
+    ]
+  }
+]

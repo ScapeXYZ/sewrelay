@@ -33,7 +33,7 @@ The origin guard matched 21 production mutations, including all eight new extrac
 
 ## Local browser and Figma evidence
 
-Chrome 157.0.8103.51 on the local Next.js 16.4.6 production build. The Browser plugin could not connect, so the checks used installed Chrome and its native DevTools protocol. Figma verification is pending. The screenshots show synthetic records and the [computed tokens](evidence/phase-8a-2b/computed-tokens.json) come from the rendered application.
+Chrome 157.0.8103.51 on the local Next.js 16.4.6 production build. The Browser plugin could not connect, so the checks used installed Chrome and its native DevTools protocol. The screenshots show synthetic records and the [computed tokens](evidence/phase-8a-2b/computed-tokens.json) come from the rendered application.
 
 | Viewport | Review | Privacy | Consent |
 | --- | --- | --- | --- |
@@ -97,3 +97,61 @@ The keyboard walkthrough used the visible skip link, reached the main landmark a
 Lighthouse 13.6.0 accessibility scored **100** on all seven authenticated desktop views in the final build. The audited states were superseded history, model warning, supplier warning, unavailable privacy evidence, consent, draft and no pasted source. The browser initially stepped through the streamed loading fallback. Waiting for the actual page to settle let the keyboard pass exercise the intended landmark and links. [Sanitized Lighthouse results](evidence/phase-8a-2b-closeout/lighthouse-accessibility.json).
 
 The final build includes the resulting wording correction. For a claim in a failed attempt, the message says the attempt did not verify the claim. It does not infer an individual source mismatch.
+
+## Independent acceptance evidence
+
+Baseline `29e2ad62e47a3adf5aa636d2b36d0a1a6a41b22d`. The new production checks ran before any application changes. They all passed, so this increment changes tests and evidence only. The fixture corpus, schema, masking, decision integrity and application routes remain as accepted. No independent pilot was secured.
+
+### Production HTTP results
+
+`node --test --test-name-pattern '^extraction (final HTTP matrix|closeout|production review escapes|UI renders)' test/postgres.integration.mjs` returned `tests 15, pass 15, fail 0` (exit 0) against the unchanged baseline production build. The earlier positive warning and escaped-output tests were retained. The new matrix has eight subtests plus the parent result.
+
+| Named matrix check | Result on baseline and final suites |
+| --- | --- |
+| extraction historical run rejects mutation after new owner decision | PASS. The privacy-decision reason appeared, the controls were absent, and replaying the prior same-origin action left the run and quotation unchanged. |
+| extraction historical run rejects mutation after new quotation evidence | PASS. The newer-quotation reason appeared after saving replacement evidence. The historical action was denied. |
+| extraction historical run rejects mutation after new order revision | PASS. The order-revision reason appeared and the historical action was denied. |
+| extraction clean run shows no supplier or model injection banner | PASS. A grounded clean run had neither warning. |
+| extraction review and privacy empty and recovery states offer scoped next actions | PASS. Verified no pasted source, unavailable run or evidence, ready privacy and unresolved hold states. |
+| extraction missing consent blocks authorized start and run actions | PASS. A fresh owner saw the missing-choice state. The application boundary denied both commands with zero runs recorded. |
+| extraction draft empty, available and unavailable acknowledgment states | PASS. An empty draft had no copy or sent control. The valid draft showed both. A run without a draft rejected acknowledgment. The owner acknowledgment stayed readable when the draft became historical. |
+| extraction review, privacy, consent and draft stream the loading state | PASS. An isolated PostgreSQL lock held each request long enough to verify that production streamed its existing accessible status before the finished view. |
+
+| Acceptance check | Actual output |
+| --- | --- |
+| Offline suite | Exit 0, 116 passed and 0 failed. |
+| PostgreSQL 16.16 and production HTTP | Exit 0, 174 passed and 0 failed. All 281 baseline tests retained. |
+| Origin coverage and dependency guards | Exit 0 each, 21 mutation checks and 170 lockfile entries. |
+| Typecheck, lint and production build | Exit 0 each. |
+| npm audit | Exit 0, zero known vulnerabilities. |
+| Git diff checks and staged Gitleaks | Exit 0 each, no whitespace errors or leaks. |
+
+The runtime HTTP results are separate from source inspection. The restricted processing paths and previous escaped supplier, model-output and rejected-claim checks remain in place. This increment exercised the recoverable empty and error states. It did not simulate a production database outage.
+
+A supplemental test rerun encountered `ECONNRESET` after the disposable PostgreSQL runtime lost cached files. The existing verified PostgreSQL 16.16 archive supplied a fresh portable runtime for the same test data directory. After restarting the loopback cluster, the final focused matrix again returned `15 pass, 0 fail` and the full database suite returned `174 pass, 0 fail`.
+
+### Authenticated 360 px mobile Lighthouse
+
+Lighthouse **13.6.0** audited the authenticated local extraction route in Chrome **157.0.8103.51**. Every report confirmed mobile form factor, enabled **360 × 800 CSS px** screen emulation, device scale factor **2**, an emulated mobile user agent, simulated throttling and the intended final authenticated URL. The consent audit ran before the synthetic owner recorded a choice.
+
+| Audited extraction page state | Accessibility | Best practices | Performance |
+| --- | ---: | ---: | ---: |
+| Consent, no choice recorded | 100 | 100 | 87 |
+| Superseded after new quotation evidence | 100 | 100 | 90 |
+| Possible-injection model warning | 100 | 100 | 85 |
+| Blocked supplier text | 100 | 100 | 91 |
+| Unavailable privacy evidence | 100 | 100 | 92 |
+| Supplier clarification draft available | 100 | 100 | 83 |
+| No pasted source | 100 | 100 | 87 |
+| Clean grounded review | 100 | 100 | 93 |
+| Privacy hold with unresolved values | 100 | 100 | 91 |
+
+No scored accessibility or best-practices audit was below 1. Every performance run reported `total-blocking-time`, `legacy-javascript-insight`, `network-dependency-tree-insight`, `render-blocking-insight`, `max-potential-fid` and `bf-cache` below 1. The draft run also reported `largest-contentful-paint` and `mainthread-work-breakdown` below 1. [Per-state Lighthouse configuration, scores and audit IDs](evidence/phase-8a-2b-final/lighthouse-mobile.json).
+
+### Final screenshot matrix
+
+The [contact sheet](evidence/phase-8a-2b-final/contact-sheet.png) assembles **69 genuine screenshots** of **23 states** at 360, 768 and 1280 px. The [screenshot index](evidence/phase-8a-2b-final/screenshot-index.json) identifies each unchanged full-resolution Chrome image and its dimensions. The images cover grounded review, empty and unavailable views, missing and recorded consent, privacy hold and ready screens, supplier and model warnings, rejected claims, all three supersession causes, draft states, and each of the four streamed loading contexts. The missing-consent screenshots use an owner and quotation without a prior run.
+
+The settled-view checks observed no horizontal overflow or unlabeled inputs. Measured form and navigation actions reached 44 px. Source and review content stack at 360 px and sit side by side at the wider sizes. The approved palette and self-hosted font remain in use. Browser-measured contrast matched the initial checks above. The focused skip link and keyboard path into the consent screen showed a visible outline. [Keyboard focus](evidence/phase-8a-2b-final/keyboard-focus-1280.png). [Responsive measurements](evidence/phase-8a-2b-final/responsive-checks.json).
+
+Chrome captured the shared loading fallback while a test connection held the quotation read in isolated PostgreSQL. The contact sheet scales the screenshots for comparison and retains the full images separately. No project application code, migration, deployment or live provider operation was needed for this verification.

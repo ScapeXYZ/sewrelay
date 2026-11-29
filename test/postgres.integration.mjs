@@ -1507,6 +1507,166 @@ test("extraction production review escapes persisted model output and rejected c
   });
 });
 
+test("extraction final HTTP matrix covers supersession, clean results and recovery",async t=>{
+  const clean = await rawReviewCase({fixtureId:"synthetic-one-retry"});
+  const cleanRun = await clean.process(await clean.prepare());
+  const empty = await rawReviewCase({referenceOnly:true});
+  const hold = await rawReviewCase();
+  const draft = await rawReviewCase({fixtureId:"synthetic-missing-availability"});
+  const draftRun = await draft.process(await draft.prepare());
+  const cookie = "sewrelay_session="+token;
+  const pathOf = c => "/orders/"+c.fixture.id+"/extraction?quote="+c.quoteId;
+  const body = html => html.replace(/<script\b[^>]*>[\s\S]*?<\/script>|<!--[\s\S]*?-->/g,"");
+  await withProduction(appUrl,async ({origin})=>{
+    const page = async(path,session=cookie)=>{
+      const response = await fetch(origin+path,{headers:{cookie:session}});
+      assert.equal(response.status,200);
+      return await response.text();
+    };
+    for (const [scenario,reason] of [
+      ["new owner decision","The recorded privacy decisions changed."],
+      ["new quotation evidence","A newer quotation revision is available."],
+      ["new order revision","The order revision changed."],
+    ]) await t.test("extraction historical run rejects mutation after "+scenario,async()=>{
+      const c = await rawReviewCase({fixtureId:scenario==="new owner decision" ? "synthetic-ambiguous-business-amount":"synthetic-one-retry"});
+      let approved,first;
+      if (scenario==="new owner decision") {
+        approved = await c.decision(0);
+        first = await c.record(approved);
+        await c.record(await c.decision(1,{choice:"mask_private"}));
+      }
+      const run = await c.process(await c.prepare());
+      const path = pathOf(c)+"&run="+run.id;
+      const submit = new FormData();
+      for (const [name,value] of Object.entries({Order:c.fixture.id,Quote:c.quoteId,Run:run.id,Command:"field",
+        Field:"materials",Choice:"edit",Value:"23"})) submit.set(name,value);
+      const replay = renderedAction(await page(path),submit,"Review Materials");
+      if (scenario==="new owner decision") await c.record({...approved,choice:"mask_private",supersededDecisionId:first.id});
+      if (scenario==="new quotation evidence") {
+        const revised = quoteEdit(c.form,c.fixture.id,c.quoteId);
+        revised.set("Forwarded quotation","Synthetic replacement quotation evidence");
+        await reviseQuoteForSession(app,token,revised);
+      }
+      if (scenario==="new order revision") {
+        const revised = orderEdit(c.fixture.form,c.fixture.id,1,1);
+        revised.set("Revenue","101");
+        await reviseOrderForSession(app,token,revised);
+      }
+      const html = body(await page(path));
+      assert.ok(html.includes(reason));
+      assert.match(html,/Original quotation/);
+      assert.doesNotMatch(html,/Review Materials|Save reviewed quotation revision|Record privacy choice|I sent this/);
+      const before = await readOrderForSession(app,token,c.fixture.id);
+      const denied = await submitForm(origin,path,replay,origin,cookie);
+      assert.equal(denied.status,200);
+      assert.match(await denied.text(),/This run is superseded/);
+      assert.deepEqual(await readOrderForSession(app,token,c.fixture.id),before);
+      assert.equal((await app.query("SELECT 1 FROM sewrelay.extraction_field_reviews WHERE run_id=$1",[run.id])).rowCount,0);
+    });
+    await t.test("extraction clean run shows no supplier or model injection banner",async()=>{
+      const html = body(await page(pathOf(clean)+"&run="+cleanRun.id));
+      assert.match(html,/Grounded suggestion/);
+      assert.doesNotMatch(html,/Possible injection in the (supplier text|recorded model output)/);
+    });
+    await t.test("extraction review and privacy empty and recovery states offer scoped next actions",async()=>{
+      assert.match(body(await page(pathOf(empty))),/No pasted source\. Use manual entry/);
+      assert.match(body(await page(pathOf(clean)+"&run="+randomUUID())),/Extraction run unavailable[\s\S]*Open current quotation review/);
+      assert.match(body(await page(pathOf(hold)+"&evidence="+randomUUID())),/Privacy review unavailable[\s\S]*Open current quotation review/);
+      const privacy = body(await page(pathOf(clean)+"&evidence="+clean.opened.evidenceId));
+      assert.match(privacy,/No ambiguous or phone values need a choice/);
+      assert.match(privacy,/Exact prepared text/);
+      const onHold = body(await page(pathOf(hold)+"&evidence="+hold.opened.evidenceId));
+      assert.match(onHold,/2 unresolved/);
+      assert.doesNotMatch(onHold,/Run local fixture/);
+    });
+    await t.test("extraction missing consent blocks authorized start and run actions",async()=>{
+      const ownerId = randomUUID();
+      const email = "synthetic-consent-"+ownerId+"@example.invalid";
+      const {salt,hash} = await hashPassword(password);
+      await admin.query("INSERT INTO sewrelay.owners VALUES ($1,$2,$3,$4)",[ownerId,email,salt,hash]);
+      const newSession = await authenticate(app,email,password);
+      const initial = orderForm();
+      const id = await createOrderForSession(app,newSession,initial);
+      await confirmIntakeForSession(app,newSession,contextForm(id));
+      const {quoteId} = await recordQuoteForSession(app,newSession,comparableQuote(id,
+        {"Forwarded quotation":recordedFixture("synthetic-one-retry").source}));
+      const path = "/orders/"+id+"/extraction?quote="+quoteId;
+      const ownCookie = "sewrelay_session="+newSession;
+      const markup = await page(path+"&screen=consent",ownCookie);
+      assert.match(body(markup),/No consent choice recorded/);
+      assert.match(body(await page(path,ownCookie)),/Choose local processing in/);
+      const prepared = await extractionService.startRawQuotationExtractionForSession(app,newSession,
+        {orderId:id,quoteId,expectedRevision:1,expectedQuoteRevision:1,fixtureId:"synthetic-one-retry"});
+      const count = async()=> (await app.query("SELECT count(*)::int AS count FROM sewrelay.extraction_raw_runs WHERE owner_id=$1",[ownerId])).rows[0].count;
+      for (const command of ["start","run"]) {
+        const form = new FormData();
+        for (const [key,value] of Object.entries({Command:command,Order:id,Quote:quoteId,Evidence:prepared.evidenceId,
+          Fixture:"synthetic-one-retry"})) form.set(key,value);
+        const response = await submitForm(origin,path,renderedAction(markup,form,"Allow local fixture processing"),origin,ownCookie);
+        assert.equal(response.status,200);
+        assert.match(await response.text(),/Record local fixture consent first/);
+      }
+      assert.equal(await count(),0);
+      assert.equal((await app.query("SELECT count(*)::int AS count FROM sewrelay.extraction_raw_inputs WHERE owner_id=$1",[ownerId])).rows[0].count,1);
+    });
+    await t.test("extraction draft empty, available and unavailable acknowledgment states",async()=>{
+      const emptyDraft = await page(pathOf(clean)+"&run="+cleanRun.id);
+      assert.match(body(emptyDraft),/No supplier draft is available/);
+      assert.doesNotMatch(body(emptyDraft),/I sent this|Copy draft/);
+      const draftPath = pathOf(draft)+"&run="+draftRun.id;
+      const available = await page(draftPath);
+      assert.match(body(available),/Supplier clarification draft[\s\S]*Copy draft[\s\S]*I sent this/);
+      const form = new FormData();
+      for (const [name,value] of Object.entries({Order:clean.fixture.id,Quote:clean.quoteId,Run:cleanRun.id,Command:"draft-sent"})) form.set(name,value);
+      const denied = await submitForm(origin,pathOf(clean),renderedAction(available,form,"I sent this"),origin,cookie);
+      assert.equal(denied.status,200);
+      assert.match(await denied.text(),/No supplier draft is available/);
+      assert.equal((await app.query("SELECT 1 FROM sewrelay.extraction_draft_acknowledgments WHERE run_id=$1",[cleanRun.id])).rowCount,0);
+      for (const [name,value] of Object.entries({Order:draft.fixture.id,Quote:draft.quoteId,Run:draftRun.id})) form.set(name,value);
+      const sent = await submitForm(origin,draftPath,form,origin,cookie);
+      assert.equal(sent.status,303);
+      await sent.arrayBuffer();
+      assert.match(body(await page(draftPath)),/You recorded that you sent this[\s\S]*Delivery is unverified/);
+      await reviseQuoteForSession(app,token,quoteEdit(draft.form,draft.fixture.id,draft.quoteId));
+      const historic = body(await page(draftPath));
+      assert.match(historic,/Superseded run[\s\S]*Supplier clarification draft[\s\S]*Delivery is unverified/);
+      assert.doesNotMatch(historic,/I sent this/);
+    });
+    await t.test("extraction review, privacy, consent and draft stream the loading state",async()=>{
+      const client = await admin.connect();
+      const views = [pathOf(clean),pathOf(hold)+"&evidence="+hold.opened.evidenceId,pathOf(clean)+"&screen=consent",pathOf(draft)+"&run="+draftRun.id];
+      const abort = new AbortController();
+      const timeout = setTimeout(()=>abort.abort(new Error("Loading fallback did not stream")),6000);
+      const readers = [];
+      try {
+        await client.query("BEGIN");
+        await client.query("LOCK TABLE sewrelay.quote_revisions IN ACCESS EXCLUSIVE MODE");
+        await Promise.all(views.map(async path=>{
+          const response = await fetch(origin+path,{headers:{cookie},signal:abort.signal});
+          assert.equal(response.status,200);
+          const reader = response.body.getReader();
+          readers.push(reader);
+          const decode = new TextDecoder();
+          let html = "";
+          while (!html.includes("Loading order workspace")) {
+            const chunk = await reader.read();
+            assert.equal(chunk.done,false,"loading fallback must precede the final view");
+            html += decode.decode(chunk.value,{stream:true});
+          }
+          assert.match(html,/role="status">Loading order workspace/);
+        }));
+      } finally {
+        clearTimeout(timeout);
+        await client.query("ROLLBACK");
+        client.release();
+        abort.abort();
+        await Promise.allSettled(readers.map(reader=>reader.cancel()));
+      }
+      assert.match(body(await page(views[0])),/Original quotation/);
+    });
+  });
+});
+
 test("extraction owner workflow binds consent and review to current runs and validated revisions", async () => {
   const { mutateExtractionForSession } = await import("../server/extraction/owner-review.ts");
   const c = await rawReviewCase({fixtureId:"synthetic-one-retry"});

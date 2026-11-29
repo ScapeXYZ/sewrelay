@@ -1,0 +1,301 @@
+[
+  {
+    "state": "consent-empty",
+    "requestedPage": "/orders/[id]/extraction",
+    "lighthouseVersion": "13.6.0",
+    "chromeVersion": "157.0.8103.51",
+    "formFactor": "mobile",
+    "viewport": {
+      "mobile": true,
+      "width": 360,
+      "height": 800,
+      "deviceScaleFactor": 2,
+      "disabled": false
+    },
+    "throttling": "simulate",
+    "scores": {
+      "accessibility": 100,
+      "best-practices": 100,
+      "performance": 87
+    },
+    "failedAuditIds": {
+      "accessibility": [],
+      "best-practices": [],
+      "performance": [
+        "total-blocking-time",
+        "legacy-javascript-insight",
+        "network-dependency-tree-insight",
+        "render-blocking-insight",
+        "max-potential-fid",
+        "bf-cache"
+      ]
+    },
+    "emulatedUserAgent": "Mozilla/5.0 (Linux; Android 11; moto g power (2022)) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Mobile Safari/537.36"
+  },
+  {
+    "state": "history-quotation",
+    "requestedPage": "/orders/[id]/extraction",
+    "lighthouseVersion": "13.6.0",
+    "chromeVersion": "157.0.8103.51",
+    "formFactor": "mobile",
+    "viewport": {
+      "mobile": true,
+      "width": 360,
+      "height": 800,
+      "deviceScaleFactor": 2,
+      "disabled": false
+    },
+    "throttling": "simulate",
+    "scores": {
+      "accessibility": 100,
+      "best-practices": 100,
+      "performance": 90
+    },
+    "failedAuditIds": {
+      "accessibility": [],
+      "best-practices": [],
+      "performance": [
+        "total-blocking-time",
+        "legacy-javascript-insight",
+        "network-dependency-tree-insight",
+        "render-blocking-insight",
+        "max-potential-fid",
+        "bf-cache"
+      ]
+    },
+    "emulatedUserAgent": "Mozilla/5.0 (Linux; Android 11; moto g power (2022)) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Mobile Safari/537.36"
+  },
+  {
+    "state": "model-warning",
+    "requestedPage": "/orders/[id]/extraction",
+    "lighthouseVersion": "13.6.0",
+    "chromeVersion": "157.0.8103.51",
+    "formFactor": "mobile",
+    "viewport": {
+      "mobile": true,
+      "width": 360,
+      "height": 800,
+      "deviceScaleFactor": 2,
+      "disabled": false
+    },
+    "throttling": "simulate",
+    "scores": {
+      "accessibility": 100,
+      "best-practices": 100,
+      "performance": 85
+    },
+    "failedAuditIds": {
+      "accessibility": [],
+      "best-practices": [],
+      "performance": [
+        "total-blocking-time",
+        "legacy-javascript-insight",
+        "network-dependency-tree-insight",
+        "render-blocking-insight",
+        "max-potential-fid",
+        "bf-cache"
+      ]
+    },
+    "emulatedUserAgent": "Mozilla/5.0 (Linux; Android 11; moto g power (2022)) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Mobile Safari/537.36"
+  },
+  {
+    "state": "supplier-warning",
+    "requestedPage": "/orders/[id]/extraction",
+    "lighthouseVersion": "13.6.0",
+    "chromeVersion": "157.0.8103.51",
+    "formFactor": "mobile",
+    "viewport": {
+      "mobile": true,
+      "width": 360,
+      "height": 800,
+      "deviceScaleFactor": 2,
+      "disabled": false
+    },
+    "throttling": "simulate",
+    "scores": {
+      "accessibility": 100,
+      "best-practices": 100,
+      "performance": 91
+    },
+    "failedAuditIds": {
+      "accessibility": [],
+      "best-practices": [],
+      "performance": [
+        "total-blocking-time",
+        "legacy-javascript-insight",
+        "network-dependency-tree-insight",
+        "render-blocking-insight",
+        "max-potential-fid",
+        "bf-cache"
+      ]
+    },
+    "emulatedUserAgent": "Mozilla/5.0 (Linux; Android 11; moto g power (2022)) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Mobile Safari/537.36"
+  },
+  {
+    "state": "privacy-unavailable",
+    "requestedPage": "/orders/[id]/extraction",
+    "lighthouseVersion": "13.6.0",
+    "chromeVersion": "157.0.8103.51",
+    "formFactor": "mobile",
+    "viewport": {
+      "mobile": true,
+      "width": 360,
+      "height": 800,
+      "deviceScaleFactor": 2,
+      "disabled": false
+    },
+    "throttling": "simulate",
+    "scores": {
+      "accessibility": 100,
+      "best-practices": 100,
+      "performance": 92
+    },
+    "failedAuditIds": {
+      "accessibility": [],
+      "best-practices": [],
+      "performance": [
+        "total-blocking-time",
+        "legacy-javascript-insight",
+        "network-dependency-tree-insight",
+        "render-blocking-insight",
+        "max-potential-fid",
+        "bf-cache"
+      ]
+    },
+    "emulatedUserAgent": "Mozilla/5.0 (Linux; Android 11; moto g power (2022)) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Mobile Safari/537.36"
+  },
+  {
+    "state": "draft",
+    "requestedPage": "/orders/[id]/extraction",
+    "lighthouseVersion": "13.6.0",
+    "chromeVersion": "157.0.8103.51",
+    "formFactor": "mobile",
+    "viewport": {
+      "mobile": true,
+      "width": 360,
+      "height": 800,
+      "deviceScaleFactor": 2,
+      "disabled": false
+    },
+    "throttling": "simulate",
+    "scores": {
+      "accessibility": 100,
+      "best-practices": 100,
+      "performance": 83
+    },
+    "failedAuditIds": {
+      "accessibility": [],
+      "best-practices": [],
+      "performance": [
+        "largest-contentful-paint",
+        "total-blocking-time",
+        "legacy-javascript-insight",
+        "network-dependency-tree-insight",
+        "render-blocking-insight",
+        "max-potential-fid",
+        "mainthread-work-breakdown",
+        "bf-cache"
+      ]
+    },
+    "emulatedUserAgent": "Mozilla/5.0 (Linux; Android 11; moto g power (2022)) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Mobile Safari/537.36"
+  },
+  {
+    "state": "empty",
+    "requestedPage": "/orders/[id]/extraction",
+    "lighthouseVersion": "13.6.0",
+    "chromeVersion": "157.0.8103.51",
+    "formFactor": "mobile",
+    "viewport": {
+      "mobile": true,
+      "width": 360,
+      "height": 800,
+      "deviceScaleFactor": 2,
+      "disabled": false
+    },
+    "throttling": "simulate",
+    "scores": {
+      "accessibility": 100,
+      "best-practices": 100,
+      "performance": 87
+    },
+    "failedAuditIds": {
+      "accessibility": [],
+      "best-practices": [],
+      "performance": [
+        "total-blocking-time",
+        "legacy-javascript-insight",
+        "network-dependency-tree-insight",
+        "render-blocking-insight",
+        "max-potential-fid",
+        "bf-cache"
+      ]
+    },
+    "emulatedUserAgent": "Mozilla/5.0 (Linux; Android 11; moto g power (2022)) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Mobile Safari/537.36"
+  },
+  {
+    "state": "clean",
+    "requestedPage": "/orders/[id]/extraction",
+    "lighthouseVersion": "13.6.0",
+    "chromeVersion": "157.0.8103.51",
+    "formFactor": "mobile",
+    "viewport": {
+      "mobile": true,
+      "width": 360,
+      "height": 800,
+      "deviceScaleFactor": 2,
+      "disabled": false
+    },
+    "throttling": "simulate",
+    "scores": {
+      "accessibility": 100,
+      "best-practices": 100,
+      "performance": 93
+    },
+    "failedAuditIds": {
+      "accessibility": [],
+      "best-practices": [],
+      "performance": [
+        "total-blocking-time",
+        "legacy-javascript-insight",
+        "network-dependency-tree-insight",
+        "render-blocking-insight",
+        "max-potential-fid",
+        "bf-cache"
+      ]
+    },
+    "emulatedUserAgent": "Mozilla/5.0 (Linux; Android 11; moto g power (2022)) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Mobile Safari/537.36"
+  },
+  {
+    "state": "privacy-hold",
+    "requestedPage": "/orders/[id]/extraction",
+    "lighthouseVersion": "13.6.0",
+    "chromeVersion": "157.0.8103.51",
+    "formFactor": "mobile",
+    "viewport": {
+      "mobile": true,
+      "width": 360,
+      "height": 800,
+      "deviceScaleFactor": 2,
+      "disabled": false
+    },
+    "throttling": "simulate",
+    "scores": {
+      "accessibility": 100,
+      "best-practices": 100,
+      "performance": 91
+    },
+    "failedAuditIds": {
+      "accessibility": [],
+      "best-practices": [],
+      "performance": [
+        "total-blocking-time",
+        "legacy-javascript-insight",
+        "network-dependency-tree-insight",
+        "render-blocking-insight",
+        "max-potential-fid",
+        "bf-cache"
+      ]
+    },
+    "emulatedUserAgent": "Mozilla/5.0 (Linux; Android 11; moto g power (2022)) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Mobile Safari/537.36"
+  }
+]
