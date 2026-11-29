@@ -2,15 +2,15 @@
 
 No independent pilot was secured. The current evidence comes from local engineering tests with synthetic data.
 
-See the [submission draft](docs/SUBMISSION.md) and [local browser evidence](docs/UI-FOUNDATION.md).
+See the [submission draft](docs/SUBMISSION.md), [local browser evidence](docs/UI-FOUNDATION.md), [tooling workflow](docs/TOOLING.md) and [implementation tracker](docs/IMPLEMENTATION-TRACKER.md).
 
 ## Local owner workspace
 
 Phase 8A.1c supports owner sign-in, order intake and revisions, manual supplier quotations, and owner-selected sourcing plans. The sourcing view compares quotations against a versioned policy and an owner-maintained recipient registry. The owner reviews the exact terms and policy evaluation before recording an immutable **Sourcing confirmation**. This does not move money. Every displayed recipient carries “Wallet control not verified.” Financial v3 approval issuance is blocked without authoritative settlement terms, and execution remains disabled.
 
-Phase 8A.2a adds a fixture-only extraction backend. It validates and grounds structured suggestions against synthetic source text, stores suggestions separately as immutable records, and falls back to manual entry when verification fails. The backend has no browser action or automatic promotion. See the [extraction evaluation](docs/PHASE-8A-2A.md).
+Phase 8A.2a adds a fixture-only extraction backend with immutable masked input evidence, validation logs and separately stored suggestions. Missing fields can produce manual clarification guidance and an unsent supplier draft. The backend has no browser action or automatic promotion. See the [extraction evaluation](docs/PHASE-8A-2A.md).
 
-Use Node.js 24.14.1, pinned in [.nvmrc](.nvmrc), and the committed npm lockfile. For an isolated local PostgreSQL 16 database, apply all eight [SQL migrations](db/migrations/) in order as the database owner. Give the application a separate non-owner login that inherits `sewrelay_app`. Supply its local connection URL in `SEWRELAY_DATABASE_URL`. Provision a local owner with `npm run seed:owner` using a local migration connection in `SEWRELAY_SEED_DATABASE_URL` and privately supplied `SEWRELAY_OWNER_EMAIL` and `SEWRELAY_OWNER_PASSWORD`. Both dev and start scripts bind to loopback. Session cookies always set Secure, HttpOnly and SameSite=Lax.
+Use Node.js 24.14.1, pinned in [.nvmrc](.nvmrc), and the committed npm lockfile. For an isolated local PostgreSQL 16 database, apply all nine [SQL migrations](db/migrations/) in order as the database owner. Give the application a separate non-owner login that inherits `sewrelay_app`. Supply its local connection URL in `SEWRELAY_DATABASE_URL`. Provision a local owner with `npm run seed:owner` using a local migration connection in `SEWRELAY_SEED_DATABASE_URL` and privately supplied `SEWRELAY_OWNER_EMAIL` and `SEWRELAY_OWNER_PASSWORD`. Both dev and start scripts bind to loopback. Session cookies always set Secure, HttpOnly and SameSite=Lax.
 
 `npm test` runs offline tests. Build before running `npm run test:db`, which also starts the production build on a temporary loopback port. The database suite writes only synthetic records to a disposable database. The origin coverage guard runs during verification and builds. See the [8A.1c verification](docs/PHASE-8A-1C.md) and [commands for the existing isolated test cluster](docs/PHASE-8A-1C.md#independent-postgresql-rerun).
 

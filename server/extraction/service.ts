@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import { requireOwner } from "../foundation.ts";
 import { readOwnerOrder } from "../intake.ts";
 import { isOrderId } from "../intake-input.ts";
-import { recordedFixture, runFixtureExtraction } from "./provider.ts";
+import { fixtureModel, fixturePromptHash, fixtureProvider, maskPrivateText, recordedFixture,
+  runFixtureExtraction, type ValidationAttempt } from "./provider.ts";
 
 type Database = Pick<Pool, "query">;
 
@@ -10,8 +12,24 @@ export async function listFixtureSuggestionsForSession(db: Database, token: unkn
   const owner = await requireOwner(db,token);
   if (!isOrderId(orderId)) return [];
   const { rows } = await db.query(
-    "SELECT id,order_revision,quote_id,quote_revision,kind,fixture_id,source_hash,attempts,suggestion,recorded_at FROM sewrelay.extraction_suggestions WHERE owner_id=$1 AND order_id=$2 ORDER BY recorded_at,id",
-    [owner.id,orderId],
+    `SELECT s.id,s.order_revision,s.quote_id,s.quote_revision,s.kind,s.fixture_id,s.source_hash,s.attempts,s.suggestion,s.recorded_at,a.evidence_id
+       FROM sewrelay.extraction_suggestions s
+       LEFT JOIN sewrelay.extraction_validation_runs a ON (a.owner_id,a.suggestion_id,a.prompt_hash)=(s.owner_id,s.id,$3)
+      WHERE s.owner_id=$1 AND s.order_id=$2 ORDER BY s.recorded_at,s.id`,
+    [owner.id,orderId,fixturePromptHash],
+  );
+  return rows;
+}
+
+export async function listFixtureValidationForSession(db: Database, token: unknown, orderId: string) {
+  const owner = await requireOwner(db,token);
+  if (!isOrderId(orderId)) return [];
+  const { rows } = await db.query(
+    `SELECT e.fixture_id,e.order_revision,e.quote_id,e.quote_revision,e.masked_source,e.source_hash,e.recorded_at AS captured_at,
+            a.evidence_id,a.suggestion_id,a.provider,a.model,a.prompt_hash,a.outcome,a.reason,a.attempts,a.attempt_log,a.guidance,a.recorded_at
+       FROM sewrelay.extraction_input_evidence e JOIN sewrelay.extraction_validation_runs a
+         ON (a.owner_id,a.evidence_id)=(e.owner_id,e.id)
+      WHERE e.owner_id=$1 AND e.order_id=$2 ORDER BY a.recorded_at,e.id`, [owner.id,orderId],
   );
   return rows;
 }
@@ -31,30 +49,69 @@ export async function storeFixtureSuggestionForSession(pool: Pool, token: unknow
     const record = await readOwnerOrder(db,owner.id,request.orderId);
     if (!record || record.order.revision !== request.expectedRevision) throw new Error("Order revision changed");
     const fixture = recordedFixture(request.fixtureId);
+    if (!fixture) {
+      await db.query("COMMIT");
+      return { status:"manual_fallback" as const,reason:"unknown_fixture" as const,attempts:0 };
+    }
     let quote;
-    if (fixture?.kind === "quotation") {
+    if (fixture.kind === "quotation") {
       quote = record.quotes.find(item => item.id === request.quoteId && item.revision === request.expectedQuoteRevision &&
         item.order_revision === record.order.revision);
       if (!quote) throw new Error("Current quotation revision required");
     }
-    const result = runFixtureExtraction(request.fixtureId,fixture?.source ?? "",{
+    const key = [...scope,record.order.revision,quote?.id ?? null,quote?.revision ?? null,request.fixtureId];
+    const masked = maskPrivateText(fixture.source);
+    const sourceHash = createHash("sha256").update(masked,"utf8").digest("hex");
+    const { rows: [insertedEvidence] } = await db.query<{ id:string }>(
+      `INSERT INTO sewrelay.extraction_input_evidence(owner_id,order_id,order_revision,quote_id,quote_revision,fixture_id,masked_source,source_hash)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING RETURNING id`, [...key,masked,sourceHash],
+    );
+    const evidenceId = insertedEvidence?.id ?? (await db.query<{ id:string }>(
+      `SELECT id FROM sewrelay.extraction_input_evidence WHERE owner_id=$1 AND order_id=$2 AND order_revision=$3
+       AND quote_id IS NOT DISTINCT FROM $4 AND quote_revision IS NOT DISTINCT FROM $5 AND fixture_id=$6 AND source_hash=$7`,
+      [...key,sourceHash],
+    )).rows[0]?.id;
+    if (!evidenceId) throw new Error("Fixture evidence changed");
+    const { rows:[previous] } = await db.query(
+      `SELECT a.outcome,a.reason,a.attempts,a.guidance,a.suggestion_id,s.suggestion FROM sewrelay.extraction_validation_runs a
+       LEFT JOIN sewrelay.extraction_suggestions s ON (s.owner_id,s.id)=(a.owner_id,a.suggestion_id)
+       WHERE a.owner_id=$1 AND a.evidence_id=$2 AND a.prompt_hash=$3`,[owner.id,evidenceId,fixturePromptHash],
+    );
+    if (previous) {
+      await db.query("COMMIT");
+      return previous.outcome === "suggested"
+        ? { status:"suggested",attempts:previous.attempts,suggestion:previous.suggestion,sourceHash,id:previous.suggestion_id,evidenceId }
+        : { status:"manual_fallback",reason:previous.reason,attempts:previous.attempts,evidenceId,
+          ...(previous.guidance ? { guidance:previous.guidance } : {}) };
+    }
+    const log: ValidationAttempt[] = [];
+    const result = runFixtureExtraction(request.fixtureId,fixture.source,{
       orderId:request.orderId, orderRevision:record.order.revision, sourceReference:request.fixtureId,
       quoteId:quote?.id ?? null, recipientReference:quote?.recipient_reference ?? null,
-    });
+    },attempt => log.push(attempt));
+    const saveRun = (id: string | null, reason: string | null, guidance: unknown = null) => db.query(
+      `INSERT INTO sewrelay.extraction_validation_runs(owner_id,evidence_id,suggestion_id,provider,model,prompt_hash,outcome,reason,attempts,attempt_log,guidance)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      [owner.id,evidenceId,id,fixtureProvider,fixtureModel,fixturePromptHash,result.status,reason,result.attempts,JSON.stringify(log),guidance],
+    );
     if (result.status === "manual_fallback") {
+      await saveRun(null,result.reason,"guidance" in result ? result.guidance : null);
       await db.query("COMMIT");
-      return result;
+      return { ...result,evidenceId };
     }
-    const key = [...scope,record.order.revision,quote?.id ?? null,quote?.revision ?? null,request.fixtureId];
     const { rows: [inserted] } = await db.query<{ id:string }>(
       "INSERT INTO sewrelay.extraction_suggestions(owner_id,order_id,order_revision,quote_id,quote_revision,fixture_id,kind,source_hash,attempts,suggestion) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING RETURNING id",
       [...key,result.suggestion.kind,result.sourceHash,result.attempts,result.suggestion],
     );
     const id = inserted?.id ?? (await db.query<{ id:string }>(
-      "SELECT id FROM sewrelay.extraction_suggestions WHERE owner_id=$1 AND order_id=$2 AND order_revision=$3 AND quote_id IS NOT DISTINCT FROM $4 AND quote_revision IS NOT DISTINCT FROM $5 AND fixture_id=$6",key,
-    )).rows[0]!.id;
+      `SELECT id FROM sewrelay.extraction_suggestions WHERE owner_id=$1 AND order_id=$2 AND order_revision=$3
+        AND quote_id IS NOT DISTINCT FROM $4 AND quote_revision IS NOT DISTINCT FROM $5 AND fixture_id=$6
+        AND source_hash=$7 AND suggestion=$8::jsonb`,[...key,sourceHash,result.suggestion],
+    )).rows[0]?.id;
+    if (!id) throw new Error("Recorded suggestion changed");
+    await saveRun(id,null);
     await db.query("COMMIT");
-    return { ...result,id };
+    return { ...result,id,evidenceId };
   } catch (error) {
     await db.query("ROLLBACK");
     throw error;

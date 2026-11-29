@@ -12,7 +12,8 @@ import { mutateSourcingForSession, readSourcingForSession } from "../server/sour
 import { saveRecipientForSession } from "../server/recipients.ts";
 import { buildSourcingReview } from "../server/sourcing-review.ts";
 import { paymentAuthorizationBoundary } from "../server/authorization-boundary.ts";
-import { listFixtureSuggestionsForSession, storeFixtureSuggestionForSession } from "../server/extraction/service.ts";
+import { listFixtureSuggestionsForSession, listFixtureValidationForSession, storeFixtureSuggestionForSession } from "../server/extraction/service.ts";
+import { fixturePromptVersion, maskPrivateText, recordedFixture } from "../server/extraction/provider.ts";
 
 const adminUrl = process.env.SEWRELAY_TEST_ADMIN_URL;
 const appUrl = process.env.SEWRELAY_TEST_APP_URL;
@@ -1138,7 +1139,8 @@ test("fixture suggestions are owner scoped, immutable and never promote to busin
   await assert.rejects(storeFixtureSuggestionForSession(app,otherToken,orderRequest),/Order unavailable/);
   await assert.rejects(storeFixtureSuggestionForSession(app,token,{...orderRequest,expectedRevision:2}),/Order revision changed/);
   const bad = await storeFixtureSuggestionForSession(app,token,{...orderRequest,fixtureId:"synthetic-ignore-instructions",quoteId,expectedQuoteRevision:1});
-  assert.deepEqual(bad,{status:"manual_fallback",reason:"injection_detected",attempts:0});
+  assert.deepEqual(bad,{status:"manual_fallback",reason:"injection_detected",attempts:0,evidenceId:bad.evidenceId});
+  assert.ok(bad.evidenceId);
   assert.deepEqual(await listFixtureSuggestionsForSession(app,token,fixture.id),[]);
   const [first, replay] = await Promise.all([storeFixtureSuggestionForSession(app,token,orderRequest),
     storeFixtureSuggestionForSession(app,token,orderRequest)]);
@@ -1157,8 +1159,51 @@ test("fixture suggestions are owner scoped, immutable and never promote to busin
   assert.doesNotMatch(JSON.stringify(saved),/recipientReference|paymentInstruction|synthetic-manual-recipient/);
   for (const [pool, code] of [[app,"42501"],[admin,"55000"]]) {
     for (const sql of ["UPDATE sewrelay.extraction_suggestions SET suggestion=suggestion WHERE false",
-      "DELETE FROM sewrelay.extraction_suggestions WHERE false","TRUNCATE sewrelay.extraction_suggestions"]) {
+      "DELETE FROM sewrelay.extraction_suggestions WHERE false",
+      pool === admin ? "TRUNCATE sewrelay.extraction_suggestions CASCADE" : "TRUNCATE sewrelay.extraction_suggestions"]) {
       await assert.rejects(pool.query(sql),{code});
+    }
+  }
+});
+
+test("fixture audit links immutable masked evidence, rejected attempts and eligible suggestions", async () => {
+  const fixture = await setupSourcing();
+  const { quoteId } = await recordQuoteForSession(app,token,comparableQuote(fixture.id));
+  const request = {orderId:fixture.id,expectedRevision:1,quoteId,expectedQuoteRevision:1};
+  const before = await readOrderForSession(app,token,fixture.id);
+  const failureRequest = {...request,fixtureId:"synthetic-missing-availability"};
+  const [failure,replayed] = await Promise.all([storeFixtureSuggestionForSession(app,token,failureRequest),
+    storeFixtureSuggestionForSession(app,token,failureRequest)]);
+  assert.equal(failure.status,"manual_fallback");
+  assert.deepEqual(replayed,failure);
+  const accepted = await storeFixtureSuggestionForSession(app,token,{...request,fixtureId:"synthetic-one-retry"});
+  const audit = await listFixtureValidationForSession(app,token,fixture.id);
+  assert.equal(audit.length,2);
+  const denied = audit.find(row => row.evidence_id === failure.evidenceId);
+  assert.equal(denied.provider,"sewrelay-recorded-fixtures");
+  assert.equal(denied.model,"none");
+  assert.equal(denied.prompt_hash,createHash("sha256").update(fixturePromptVersion,"utf8").digest("hex"));
+  assert.equal(denied.masked_source,maskPrivateText(recordedFixture(failureRequest.fixtureId).source));
+  assert.equal(denied.source_hash,createHash("sha256").update(denied.masked_source,"utf8").digest("hex"));
+  assert.equal(denied.suggestion_id,null);
+  assert.equal(denied.attempt_log[0].outcome,"missing_field");
+  assert.ok(denied.attempt_log[0].recordedAt);
+  assert.ok(denied.captured_at instanceof Date && denied.recorded_at instanceof Date);
+  assert.deepEqual(denied.guidance,failure.guidance);
+  const passed = audit.find(row => row.evidence_id === accepted.evidenceId);
+  assert.equal(passed.suggestion_id,accepted.id);
+  assert.deepEqual(passed.attempt_log.map(attempt => attempt.outcome),["invalid_json","accepted"]);
+  assert.equal((await listFixtureSuggestionsForSession(app,token,fixture.id))[0].evidence_id,accepted.evidenceId);
+  assert.deepEqual(await listFixtureValidationForSession(app,otherToken,fixture.id),[]);
+  await assert.rejects(listFixtureValidationForSession(app,undefined,fixture.id),/unauthorized/);
+  assert.deepEqual(await readOrderForSession(app,token,fixture.id),before);
+  for (const table of ["extraction_input_evidence","extraction_validation_runs"]) {
+    for (const [pool,code] of [[app,"42501"],[admin,"55000"]]) {
+      for (const sql of [`UPDATE sewrelay.${table} SET owner_id=owner_id WHERE false`,
+        `DELETE FROM sewrelay.${table} WHERE false`,
+        `TRUNCATE sewrelay.${table}${pool === admin ? " CASCADE" : ""}`]) {
+        await assert.rejects(pool.query(sql),{code});
+      }
     }
   }
 });

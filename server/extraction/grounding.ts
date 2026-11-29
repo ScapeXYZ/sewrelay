@@ -50,8 +50,43 @@ function groundedLines(source: string) {
     const field = { text, start, end:start+text.length };
     values.set(label,[...(values.get(label) ?? []),field]);
   }
+  return (role: Role) => labels[role].flatMap(label => values.get(label) ?? []);
+}
+
+const requiredRoles = {
+  order: ["description","quantity","unit","revenue","delivery"],
+  quotation: ["materials","labor","availability","delivery","validFrom","expires"],
+} as const satisfies Record<ExtractionKind,readonly Role[]>;
+
+const questions: Record<Role,string> = {
+  description:"the item or work description", quantity:"the quantity", unit:"the unit",
+  revenue:"the customer price and currency", materials:"the material cost and currency",
+  labor:"the labor cost and currency", availability:"availability", delivery:"the delivery deadline",
+  validFrom:"the quote start date", expires:"the quote expiry date",
+};
+
+export function missingInformation(kind: ExtractionKind, source: string) {
+  const lookup = groundedLines(source);
+  const missing = requiredRoles[kind].flatMap(role => {
+    const matches = lookup(role);
+    if (!matches.length || (matches.length === 1 && matches[0]?.text === "")) {
+      return [{ field:role, basis:matches.length ? "blank" : "absent", spans:matches }];
+    }
+    return [];
+  });
+  if (!missing.length) return undefined;
+  return {
+    missing,
+    draftSupplierMessage:kind === "quotation"
+      ? "Hello, could you please confirm " + missing.map(item => questions[item.field]).join("; ") + "?"
+      : null,
+  };
+}
+
+function requiredLine(source: string) {
+  const lookup = groundedLines(source);
   return (role: Role) => {
-    const matches = labels[role].flatMap(label => values.get(label) ?? []);
+    const matches = lookup(role);
     if (!matches.length || !matches[0]?.text) reject("missing_field");
     if (matches.length !== 1) reject("contradictory_field");
     return matches[0];
@@ -80,7 +115,7 @@ function availability(raw: string) {
 }
 
 export function verifySuggestion(kind: ExtractionKind, source: string, output: unknown, context: ExtractionContext) {
-  const recorded = groundedLines(source);
+  const recorded = requiredLine(source);
   const requireClaim = (role: Role, field: ReturnType<typeof span>) => {
     const exact = recorded(role);
     if (field.start !== exact.start || field.end !== exact.end || field.text !== exact.text ||
