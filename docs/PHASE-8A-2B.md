@@ -52,3 +52,48 @@ Lighthouse 13.6.0 returned **100** for each authenticated desktop view audited, 
 Apply migrations **001–016** in order on a fresh disposable PostgreSQL 16 database. For a database at 015, use the private migration connection to apply `psql -X -v ON_ERROR_STOP=1 -f db/migrations/016_extraction_owner_review.sql`. Migration 016 is applied to the isolated verification cluster. Follow the [isolated rerun setup](PHASE-8A-1C.md#independent-postgresql-rerun), build and run `npm run test:db`.
 
 The implemented UI is quotation review. Standalone order fixtures remain a server-side workflow. No live provider, outbound messaging, financial activity, deployment or submission occurred. Mainnet gates remain locked.
+
+## Final acceptance corrections
+
+Baseline `ad22902e8dc78369a3e49c2281f13502203ee1cd`. The [review page](../app/orders/%5Bid%5D/extraction/page.tsx) displays the plain-language reason supplied by the server's fact-derived run status. Superseded runs retain source text, stored outputs and review decisions, with revision, privacy and draft-acknowledgment mutations unavailable.
+
+The [owner review service](../server/extraction/owner-review.ts) uses the existing supplier-input injection check. Blocked supplier text offers manual entry without fixture controls. Possible-injection model warnings use the stored claim outcome. Rejected claim reasons, permitted redacted claim text and sanitized attempt outputs are rendered as plain text. The browser does not recalculate grounding, masking or run status. Empty consent, source and draft states describe the next action. Missing or stale privacy evidence offers a link to the current quotation and the manual entry option. Unexpected route errors offer retry or return to Orders. No migration was needed. The disposable database setup still applies migrations 001–016.
+
+### Closeout red and green evidence
+
+`node --test --test-name-pattern '^extraction (closeout|production review)' test/postgres.integration.mjs` returned `tests 5, pass 0, fail 5` (exit 1) on the baseline and `tests 5, pass 5, fail 0` (exit 0) on the corrected production build. The count includes the parent test and its three subtests.
+
+| Exact regression | Baseline observation | Final result |
+| --- | --- | --- |
+| extraction history explains quotation supersession and disables mutations | The newer-quotation reason was absent. | PASS. The reason and original source appear without mutation controls. |
+| extraction warning uses supplier block and persisted possible-injection evidence | The supplier warning was absent. | PASS. Blocked supplier text has no processing controls. The model warning and stored reason appear. |
+| extraction review, privacy, consent and supplier draft empty or error states offer next actions | The unavailable privacy state had no recovery message. | PASS. Missing pasted source, unavailable privacy evidence, consent choices and the empty draft show next actions. |
+| extraction production review escapes persisted model output and rejected claim text without links | The escaped persisted model text was absent. | PASS. Script-like, HTML-like, Markdown and URL text stayed inert. The other owner received no model or claim text. |
+
+The initial production build rejected a server-only workspace import from the client error boundary. The final boundary uses shared client-compatible components. The final typecheck, lint and production build exited 0.
+
+| Acceptance check | Observed result |
+| --- | --- |
+| Offline suite | Exit 0, 116 passed and 0 failed. |
+| PostgreSQL 16.16 and production HTTP | Exit 0, 165 passed and 0 failed. All 276 baseline tests retained. |
+| Origin and dependency guards | Exit 0 each. All 21 origin cases retained and 170 lockfile entries checked. |
+| npm audit | Exit 0, zero known vulnerabilities. |
+| Git diff checks and Gitleaks | Exit 0 each, no whitespace errors or secret findings. |
+
+### Closeout browser evidence
+
+Installed Chrome 157.0.8103.51 checked seven authenticated views of the local Next.js 16.4.6 production build at 360, 768 and 1280 px. The in-app Browser had no connection. The checks used Chrome's native DevTools protocol. The screen fixtures are synthetic. [Responsive observations](evidence/phase-8a-2b-closeout/responsive-checks.json).
+
+| Viewport | Superseded run | Model warning | Privacy recovery |
+| --- | --- | --- | --- |
+| 360 px | [History](evidence/phase-8a-2b-closeout/history-360.png) | [Model warning](evidence/phase-8a-2b-closeout/model-warning-360.png) | [Privacy recovery](evidence/phase-8a-2b-closeout/privacy-unavailable-360.png) |
+| 768 px | [History](evidence/phase-8a-2b-closeout/history-768.png) | [Model warning](evidence/phase-8a-2b-closeout/model-warning-768.png) | [Privacy recovery](evidence/phase-8a-2b-closeout/privacy-unavailable-768.png) |
+| 1280 px | [History](evidence/phase-8a-2b-closeout/history-1280.png) | [Model warning](evidence/phase-8a-2b-closeout/model-warning-1280.png) | [Privacy recovery](evidence/phase-8a-2b-closeout/privacy-unavailable-1280.png) |
+
+[Supplier block](evidence/phase-8a-2b-closeout/supplier-warning-1280.png), [no pasted source](evidence/phase-8a-2b-closeout/empty-1280.png), [unrecorded consent](evidence/phase-8a-2b-closeout/consent-1280.png), [rejected claim evidence](evidence/phase-8a-2b-closeout/rejected-claim.png) and [supplier draft](evidence/phase-8a-2b-closeout/supplier-draft.png).
+
+The keyboard walkthrough used the visible skip link, reached the main landmark and moved to the review link with a visible outline. No horizontal overflow or unlabeled fields was observed in the 21 viewport checks. Chrome measured the same contrast ratios listed in the initial browser verification above.
+
+Lighthouse 13.6.0 accessibility scored **100** on all seven authenticated desktop views in the final build. The audited states were superseded history, model warning, supplier warning, unavailable privacy evidence, consent, draft and no pasted source. The browser initially stepped through the streamed loading fallback. Waiting for the actual page to settle let the keyboard pass exercise the intended landmark and links. [Sanitized Lighthouse results](evidence/phase-8a-2b-closeout/lighthouse-accessibility.json).
+
+The final build includes the resulting wording correction. For a claim in a failed attempt, the message says the attempt did not verify the claim. It does not infer an individual source mismatch.

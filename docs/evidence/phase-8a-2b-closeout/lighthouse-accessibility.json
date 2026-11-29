@@ -1,0 +1,51 @@
+[
+  {
+    "score": 100.0,
+    "failedAudits": [],
+    "version": "13.6.0",
+    "screen": "history",
+    "chrome": "157.0.8103.51"
+  },
+  {
+    "score": 100.0,
+    "failedAudits": [],
+    "version": "13.6.0",
+    "screen": "model-warning",
+    "chrome": "157.0.8103.51"
+  },
+  {
+    "score": 100.0,
+    "failedAudits": [],
+    "version": "13.6.0",
+    "screen": "supplier-warning",
+    "chrome": "157.0.8103.51"
+  },
+  {
+    "score": 100.0,
+    "failedAudits": [],
+    "version": "13.6.0",
+    "screen": "privacy-unavailable",
+    "chrome": "157.0.8103.51"
+  },
+  {
+    "score": 100.0,
+    "failedAudits": [],
+    "version": "13.6.0",
+    "screen": "consent",
+    "chrome": "157.0.8103.51"
+  },
+  {
+    "score": 100.0,
+    "failedAudits": [],
+    "version": "13.6.0",
+    "screen": "draft",
+    "chrome": "157.0.8103.51"
+  },
+  {
+    "score": 100.0,
+    "failedAudits": [],
+    "version": "13.6.0",
+    "screen": "empty",
+    "chrome": "157.0.8103.51"
+  }
+]

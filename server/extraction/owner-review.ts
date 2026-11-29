@@ -3,7 +3,7 @@ import type { Pool } from "pg";
 import { requireOwner } from "../foundation.ts";
 import { readOwnerOrder, reviseQuoteForSession, type QuoteDetail } from "../intake.ts";
 import { atomicAmount, displayAmount, isOrderId } from "../intake-input.ts";
-import { quotationFixtureOptions, recordedFixture } from "./provider.ts";
+import { detectsFixtureInjection, quotationFixtureOptions, recordedFixture } from "./provider.ts";
 import { prepareRawQuotationInputForSession, processRawQuotationFixtureForSession, readExtractionRunForSession,
   readRawQuotationReviewForSession, recordRawQuotationDecisionForSession, startRawQuotationExtractionForSession } from "./service.ts";
 import { ExtractionReviewError, extractionTransaction } from "./transaction.ts";
@@ -17,10 +17,14 @@ export const reviewFields = {materials:"Materials",labor:"Labor",availability:"A
   validFrom:"Valid from",expires:"Expiry"} as const;
 type Field = keyof typeof reviewFields;
 type Claim = {start:number;end:number;text:string;value:string};
+type Attempt = {number:number;sanitizedOutput:string;grounding:{
+  field:string;outcome:string;claimIndex:number;claimOutcome:string|null;reasonCode:string|null;claimText:string|null;
+}[]};
 type Run = {id:string; evidenceId:string; rawEvidenceId:string; rawHash:string; quoteId:string; quoteRevision:number;
   status:string; statusReason:string; reason:string|null; outcome:string; details:null|{
     provider:string; preparedInput:string; suggestion:null|{fields:Partial<Record<Field,Claim>>; values:{currency:string;decimals:number}};
     guidance:null|{missing:{field:Field;basis:string}[];draftSupplierMessage:string|null};
+    attemptRecords?:Attempt[];
   }};
 type Decision = {field:Field;choice:"accept"|"edit"|"reject";manual_value:string|null;recorded_at:Date};
 
@@ -74,24 +78,31 @@ export async function readExtractionWorkspace(db:Pool,token:unknown,orderId:stri
        ON (r.owner_id,r.evidence_id)=(b.owner_id,b.evidence_id)
       WHERE (b.owner_id,b.order_id,b.quote_id)=($1,$2,$3) ORDER BY r.recorded_at DESC,r.id`,[owner.id,orderId,quoteId])).rows;
   let run:Run|null = null;
+  let reviewIssue:"run"|"privacy"|null = null;
   if (runId) {
     run = await readExtractionRunForSession(db,token,orderId,runId) as Run|null;
-    if (run?.quoteId!==quoteId) stop("Review run unavailable.");
+    if (run?.quoteId!==quoteId) {
+      run = null;
+      reviewIssue = "run";
+    }
   }
   const saved = run ? [quote,...record.quoteHistory].find(item=>item.id===quoteId && item.revision===run?.quoteRevision) : quote;
-  const source = saved?.source_text ?? "";
+  let source = saved?.source_text ?? "";
   if (run && (run.rawEvidenceId!==saved?.evidence_id || createHash("sha256").update(source,"utf8").digest("hex")!==run.rawHash)) {
-    stop("Review source unavailable.");
+    run = null;
+    source = quote.source_text ?? "";
+    reviewIssue = "run";
   }
   let ambiguity = null;
   let prepared = null;
-  if (evidenceId && !run) {
-    await boundEvidence(db,owner.id,orderId,quoteId,evidenceId);
+  if (evidenceId && !run && !reviewIssue) {
     try {
+      await boundEvidence(db,owner.id,orderId,quoteId,evidenceId);
       ambiguity = await readRawQuotationReviewForSession(db,token,orderId,evidenceId);
       prepared = await prepareRawQuotationInputForSession(db,token,orderId,evidenceId);
     } catch {
-      stop("Review evidence changed. Open the current quotation.");
+      ambiguity = null;
+      reviewIssue = "privacy";
     }
   }
   const decisions = run ? await reviewDecisions(db,owner.id,run.id) : [];
@@ -99,7 +110,8 @@ export async function readExtractionWorkspace(db:Pool,token:unknown,orderId:stri
   const sent = run ? (await db.query<{recorded_at:Date}>(
     "SELECT recorded_at FROM sewrelay.extraction_draft_acknowledgments WHERE (owner_id,run_id)=($1,$2)",[owner.id,run.id],
   )).rows[0]?.recorded_at : undefined;
-  return {record,quote,source,consent:consentRecord,run,runs,ambiguity,prepared,decisions,claims,sent,
+  return {record,quote,source,consent:consentRecord,run,runs,ambiguity,prepared,decisions,claims,sent,reviewIssue,
+    blockedSupplierInput:!run && detectsFixtureInjection(source),
     fixtureOptions:quotationFixtureOptions(quote.source_text ?? "")};
 }
 
@@ -142,6 +154,7 @@ export async function mutateExtractionForSession(pool:Pool,token:unknown,form:Fo
     if (record.order.state!=="sourcing" || quote.order_revision!==record.order.revision) stop("Use the current sourcing quotation.");
     if (command==="start") {
       const fixtureId = short(form,"Fixture");
+      if (quote.source_text && detectsFixtureInjection(quote.source_text)) stop("Possible injection in the supplier text. Use manual entry.");
       if (recordedFixture(fixtureId)?.source!==quote.source_text) stop("No matching recorded fixture. Use manual entry.");
       const opened = await startRawQuotationExtractionForSession(pool,token,{orderId,quoteId,expectedRevision:record.order.revision,
         expectedQuoteRevision:quote.revision,fixtureId});
