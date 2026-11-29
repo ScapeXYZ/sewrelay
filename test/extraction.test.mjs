@@ -43,6 +43,27 @@ test("synthetic policy preserves both naira forms and masks explicit Nigerian ph
   assert.equal(masked.length,source.length);
 });
 
+test("synthetic exact classifications preserve currency context and flag only unresolved numeric candidates", () => {
+  for (const value of ["\u20a61,500,000","1,500,000 naira","\u20a61500000","NGN 1500000","1500000",
+    "NGN 12345678901","12345678901 naira","Order number: 08015550100","Delivery: 2035-12-10","Quantity: 12345678901"]) {
+    const source = value.startsWith("NGN") || value.endsWith("naira") ? "Quoted " + value : value;
+    const result = maskExtractionInput(source);
+    assert.equal(result.text,source,source);
+    assert.equal(result.warning,undefined,source);
+  }
+  for (const value of ["1234567890","12345678901","123456789012","1234567890123"]) {
+    const result = maskExtractionInput(value);
+    assert.deepEqual(result.warning?.spans,[{start:0,end:value.length}]);
+    assert.equal(result.reviewText,value);
+    assert.equal(result.text,"*".repeat(value.length));
+  }
+  for (const value of ["+234 801 555 0100","08015550100","synthetic@example.invalid"]) {
+    const result = maskExtractionInput(value);
+    assert.equal(result.warning,undefined);
+    assert.equal(result.text,"*".repeat(value.length));
+  }
+});
+
 test("synthetic ambiguous business amounts survive only in private review and block provider attempts", () => {
   const source = "Materials: 08015550100\nLabour: 12345678901\nPhone: +234 801 555 0100";
   const prepared = maskExtractionInput(source);

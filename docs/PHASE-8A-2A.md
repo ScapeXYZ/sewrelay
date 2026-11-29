@@ -150,3 +150,37 @@ The future review UI must show the warning and let the owner resolve it through 
 | Typecheck, lint and production build | 0 each | No diagnostics. Production build generated the route table. |
 | `npm audit --json --registry=https://registry.npmjs.org` | 0 | 0 known vulnerabilities reported. |
 | Git diff checks and staged Gitleaks | 0 each | No whitespace errors or secret findings. |
+
+## Flag-and-hold decision persistence
+
+Baseline `bf3679416cbcaec8c9895aba5587ecc6438147b4`. New tests were written and executed before implementation. Only synthetic data was used.
+
+| Named test and command | Red | Green |
+| --- | --- | --- |
+| `synthetic exact classifications preserve currency context and flag only unresolved numeric candidates` via `node --test --test-name-pattern 'exact classifications' test/extraction.test.mjs` | Exit 1, `tests 1, pass 0, fail 1`. A long NGN amount after prose was masked because the currency appeared outside a recognized field. | Exit 0, `tests 1, pass 1, fail 0`. |
+| `flag-and-hold stores exact private spans and immutable owner decisions before preparing text` via `node --test --test-name-pattern 'flag-and-hold' test/postgres.integration.mjs` | Exit 1, `tests 1, pass 0, fail 1`. Assertion: `owner review is missing bound private evidence`. | Exit 0 in the focused rerun together with the existing owner-review test, `tests 2, pass 2, fail 0`. |
+
+The first database rerun after implementation failed with `extraction_unavailable`. A local SQL check found the quotation revision had been queried from the quotation root, which has no revision column. The corrected query reads the latest immutable quotation revision. Both focused tests then passed.
+
+[Masking v3](../server/extraction/masking.ts) retains v2's separation between the private review copy and redacted evidence. It now recognizes currency context in prose, including naira suffixes and NGN prefixes. An unqualified seven-digit amount is preserved without inferring a currency. Unformatted 10–13 digit candidates are held. The tests cover the four required naira spellings, both Nigerian phone formats, email, order numbers, dates and quantities. Existing v2 review records remain readable under their historical policy and are not backfilled.
+
+[Migration 011](../db/migrations/011_extraction_owner_decisions.sql) stores private original spans separately. Each decision binds the authenticated owner, evidence ID, source hash, exact immutable span and offsets, masking version, choice and a database timestamp. The restricted application role can insert and read records. Database triggers prevent edits, deletion and truncation. The migration check found unchanged counts and checksums across 40 existing evidence rows and 40 existing validation runs.
+
+The [owner decision service](../server/extraction/service.ts) checks session ownership, current order and quote revisions and exact evidence. Replaying the same choice returns its original timestamp. A conflicting choice or altered evidence is rejected. Even after a partial resolution, no provider call is made and no text is released for processing. After all ambiguous spans are resolved, the server can prepare the exact approved input, starting from redacted evidence and restoring only explicitly kept spans. A recognized phone stays masked by default and can be restored only by a recorded owner choice. Manual entry is still available. No business records change when a decision is recorded or when text is prepared.
+
+Private values appear only in the authenticated server review or the prepared server result. Both are separate from audit queries and operational errors. No provider call, web route, consent screen or automatic promotion exists for the prepared text. A future authorized provider path must recheck consent, current revisions and the exact prepared payload before sending. This implementation accepts only repository fixtures.
+
+### Database rerun
+
+For a fresh disposable PostgreSQL 16 database, apply migrations **001–011** in order exactly once. For the isolated cluster with 001–010 applied, run `psql -X -v ON_ERROR_STOP=1 -f db/migrations/011_extraction_owner_decisions.sql` as the database owner. Migration 011 was applied to the cluster used in this verification. Build and run `npm run test:db` using the [isolated connection setup](PHASE-8A-1C.md#independent-postgresql-rerun). Keep both connection URLs and passwords private.
+
+| Acceptance command | Exit | Observed output |
+| --- | ---: | --- |
+| `npm test` | 0 | `tests 99, pass 99, fail 0` |
+| `npm run test:db` | 0 | `tests 133, pass 133, fail 0` on PostgreSQL 16.16. |
+| Dependency and origin coverage guards | 0 each | Checked 170 lockfile entries and matched 13 production mutation checks. |
+| Typecheck, lint and production build | 0 each | Typecheck and lint completed without diagnostics. Production routes built. |
+| `npm audit --json --registry=https://registry.npmjs.org` | 0 | Zero known vulnerabilities reported. |
+| Git diff checks and staged Gitleaks | 0 each | No whitespace errors or secret findings. |
+
+All 230 baseline tests and the fixture corpus were retained. Evidence came from the local Node test runner, PostgreSQL, Git and Gitleaks.

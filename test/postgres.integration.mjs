@@ -1240,3 +1240,61 @@ test("fixture ambiguity review is owner-only and original values stay out of aud
   assert.deepEqual(await listFixtureSuggestionsForSession(app,token,fixture.id),[]);
   assert.deepEqual(await readOrderForSession(app,token,fixture.id),before);
 });
+
+test("flag-and-hold stores exact private spans and immutable owner decisions before preparing text", async () => {
+  const fixture = await setupSourcing();
+  const form = comparableQuote(fixture.id);
+  const {quoteId} = await recordQuoteForSession(app,token,form);
+  const request = {orderId:fixture.id,expectedRevision:1,quoteId,expectedQuoteRevision:1,fixtureId:"synthetic-ambiguous-business-amount"};
+  const before = await readOrderForSession(app,token,fixture.id);
+  const blocked = await storeFixtureSuggestionForSession(app,token,request);
+  const read = (session = token) => extractionService.readFixtureAmbiguityForSession(app,session,fixture.id,blocked.evidenceId);
+  const review = await read();
+  assert.ok(review.sourceHash,"owner review is missing bound private evidence");
+  assert.deepEqual(review.spans.map(({kind,value}) => [kind,value]),[
+    ["ambiguous","08015550100"],["ambiguous","12345678901"],["phone","+234 801 555 0100"],
+  ]);
+  const { recordFixtureAmbiguityDecisionForSession:record, prepareFixtureInputForSession:prepare } = extractionService;
+  const decision = (span,choice) => ({orderId:fixture.id,evidenceId:blocked.evidenceId,
+    sourceHash:review.sourceHash,maskingVersion:review.maskingVersion,start:span.start,end:span.end,value:span.value,choice});
+  const first = decision(review.spans[0],"keep_business");
+  const second = decision(review.spans[1],"mask_private");
+  const phone = decision(review.spans[2],"keep_business");
+  const ready = () => prepare(app,token,fixture.id,blocked.evidenceId);
+  assert.deepEqual(await ready(),{status:"held",remaining:2});
+  await assert.rejects(record(app,undefined,first),/unauthorized/);
+  await assert.rejects(record(app,otherToken,first),/unavailable/i);
+  for (const altered of [{value:"altered"},{start:first.start+1},{sourceHash:"0".repeat(64)},
+    {maskingVersion:"sewrelay-mask/v999"},{choice:"approve"}]) {
+    await assert.rejects(record(app,token,{...first,...altered}),/invalid|changed/i);
+  }
+  const [saved,replayed] = await Promise.all([record(app,token,first),record(app,token,first)]);
+  assert.deepEqual(replayed,saved);
+  assert.ok(saved.recordedAt instanceof Date);
+  await assert.rejects(record(app,token,{...first,choice:"mask_private"}),/conflict/i);
+  assert.deepEqual(await ready(),{status:"held",remaining:1});
+  await record(app,token,second);
+  const prepared = await ready();
+  assert.deepEqual(prepared,{status:"ready",text:"Materials: 08015550100\nLabour: ***********\nPhone: *****************"});
+  await record(app,token,phone);
+  assert.deepEqual(await ready(),{status:"ready",text:"Materials: 08015550100\nLabour: ***********\nPhone: +234 801 555 0100"});
+  const audit = await listFixtureValidationForSession(app,token,fixture.id);
+  assert.equal(audit[0].attempts,0);
+  assert.deepEqual(audit[0].attempt_log,[]);
+  assert.doesNotMatch(JSON.stringify(audit),/08015550100|12345678901|801 555/);
+  assert.deepEqual(await listFixtureSuggestionsForSession(app,token,fixture.id),[]);
+  assert.deepEqual(await readOrderForSession(app,token,fixture.id),before);
+  const {rows:privateSpans} = await admin.query("SELECT span_value FROM sewrelay.extraction_private_spans WHERE evidence_id=$1 ORDER BY span_start",[blocked.evidenceId]);
+  assert.deepEqual(privateSpans.map(row => row.span_value),review.spans.map(span => span.value));
+  const {rows:decisions} = await admin.query("SELECT owner_id,source_hash,masking_version,span_start,choice,recorded_at FROM sewrelay.extraction_owner_decisions WHERE evidence_id=$1 ORDER BY span_start",[blocked.evidenceId]);
+  assert.equal(decisions.length,3);
+  assert.ok(decisions.every(row => row.owner_id === owners[0] && row.source_hash === review.sourceHash &&
+    row.masking_version === review.maskingVersion && row.recorded_at instanceof Date));
+  for (const table of ["extraction_private_spans","extraction_owner_decisions"]) {
+    await assert.rejects(app.query(`DELETE FROM sewrelay.${table} WHERE false`),{code:"42501"});
+    await assert.rejects(admin.query(`UPDATE sewrelay.${table} SET owner_id=owner_id WHERE false`),{code:"55000"});
+  }
+  await reviseQuoteForSession(app,token,quoteEdit(form,fixture.id,quoteId));
+  await assert.rejects(record(app,token,first),/revision changed/i);
+  await assert.rejects(ready(),/revision changed/i);
+});
