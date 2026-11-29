@@ -13,6 +13,7 @@ import { saveRecipientForSession } from "../server/recipients.ts";
 import { buildSourcingReview } from "../server/sourcing-review.ts";
 import { paymentAuthorizationBoundary } from "../server/authorization-boundary.ts";
 import { listFixtureSuggestionsForSession, listFixtureValidationForSession, storeFixtureSuggestionForSession } from "../server/extraction/service.ts";
+import * as extractionService from "../server/extraction/service.ts";
 import { canonicalFixtureContract, fixtureContract, maskingVersion, maskPrivateText, recordedFixture } from "../server/extraction/provider.ts";
 
 const adminUrl = process.env.SEWRELAY_TEST_ADMIN_URL;
@@ -1212,4 +1213,30 @@ test("fixture audit links immutable masked evidence, rejected attempts and eligi
       }
     }
   }
+});
+
+test("fixture ambiguity review is owner-only and original values stay out of audit and business facts", async () => {
+  const fixture = await setupSourcing();
+  const {quoteId} = await recordQuoteForSession(app,token,comparableQuote(fixture.id));
+  const request = {orderId:fixture.id,expectedRevision:1,quoteId,expectedQuoteRevision:1,fixtureId:"synthetic-ambiguous-business-amount"};
+  const before = await readOrderForSession(app,token,fixture.id);
+  const blocked = await storeFixtureSuggestionForSession(app,token,request);
+  assert.equal(blocked.reason,"ambiguous_sensitive_value");
+  assert.equal(blocked.attempts,0);
+  assert.equal(blocked.warning.code,"ambiguous_sensitive_value");
+  const replay = await storeFixtureSuggestionForSession(app,token,request);
+  assert.deepEqual(replay,blocked);
+  const [run] = await listFixtureValidationForSession(app,token,fixture.id);
+  assert.equal(run.evidence_id,blocked.evidenceId);
+  assert.equal(run.suggestion_id,null);
+  assert.deepEqual(run.attempt_log,[]);
+  assert.doesNotMatch(JSON.stringify([blocked,run]),/08015550100|12345678901|801 555/);
+  const review = await extractionService.readFixtureAmbiguityForSession(app,token,fixture.id,blocked.evidenceId);
+  assert.equal(review.warning.code,"ambiguous_sensitive_value");
+  assert.match(review.text,/Materials: 08015550100\nLabour: 12345678901/);
+  assert.doesNotMatch(review.text,/801 555/);
+  assert.equal(await extractionService.readFixtureAmbiguityForSession(app,otherToken,fixture.id,blocked.evidenceId),null);
+  await assert.rejects(extractionService.readFixtureAmbiguityForSession(app,undefined,fixture.id,blocked.evidenceId),/unauthorized/);
+  assert.deepEqual(await listFixtureSuggestionsForSession(app,token,fixture.id),[]);
+  assert.deepEqual(await readOrderForSession(app,token,fixture.id),before);
 });

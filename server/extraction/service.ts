@@ -3,8 +3,9 @@ import type { Pool } from "pg";
 import { requireOwner } from "../foundation.ts";
 import { readOwnerOrder } from "../intake.ts";
 import { isOrderId } from "../intake-input.ts";
-import { fixtureModel, fixturePromptHash, fixtureProvider, maskingVersion, maskPrivateText, recordedFixture,
+import { fixtureModel, fixturePromptHash, fixtureProvider, recordedFixture,
   runFixtureExtraction, type ValidationAttempt } from "./provider.ts";
+import { maskExtractionInput, maskingVersion } from "./masking.ts";
 
 type Database = Pick<Pool, "query">;
 const publicErrors = new Set(["unauthorized","Order unavailable","Order revision changed","Current quotation revision required",
@@ -44,6 +45,28 @@ export async function listFixtureValidationForSession(db: Database, token: unkno
   return rows;
 }
 
+// Private server-only read. Future review UI must use the authenticated owner path and a separate manual edit.
+export async function readFixtureAmbiguityForSession(db: Database, token: unknown, orderId: string, evidenceId: string) {
+  try {
+    const owner = await requireOwner(db,token);
+    if (!isOrderId(orderId) || !isOrderId(evidenceId)) return null;
+    const { rows:[evidence] } = await db.query<{fixture_id:string; source_hash:string}>(
+      `SELECT e.fixture_id,e.source_hash FROM sewrelay.extraction_input_evidence e
+       JOIN sewrelay.extraction_validation_runs a ON (a.owner_id,a.evidence_id)=(e.owner_id,e.id)
+       WHERE e.owner_id=$1 AND e.order_id=$2 AND e.id=$3 AND e.masking_version=$4
+        AND a.outcome='manual_fallback' AND a.reason='ambiguous_sensitive_value' AND a.attempts=0
+        AND a.prompt_hash=$5`,[owner.id,orderId,evidenceId,maskingVersion,fixturePromptHash],
+    );
+    const fixture = evidence && recordedFixture(evidence.fixture_id);
+    if (!fixture) return null;
+    const review = maskExtractionInput(fixture.source);
+    if (!review.warning || createHash("sha256").update(review.text,"utf8").digest("hex") !== evidence.source_hash) return null;
+    return {text:review.reviewText,warning:review.warning};
+  } catch (error) {
+    throw safeExtractionError(error);
+  }
+}
+
 // Only a repository fixture can be selected. This service has no route or write access to order and quote records.
 export async function storeFixtureSuggestionForSession(pool: Pool, token: unknown, request: {
   orderId:string; expectedRevision:number; fixtureId:string; quoteId?:string; expectedQuoteRevision?:number;
@@ -71,7 +94,7 @@ export async function storeFixtureSuggestionForSession(pool: Pool, token: unknow
       if (!quote) throw new Error("Current quotation revision required");
     }
     const key = [...scope,record.order.revision,quote?.id ?? null,quote?.revision ?? null,request.fixtureId];
-    const masked = maskPrivateText(fixture.source);
+    const {text:masked,warning} = maskExtractionInput(fixture.source);
     const sourceHash = createHash("sha256").update(masked,"utf8").digest("hex");
     const { rows: [insertedEvidence] } = await db.query<{ id:string }>(
       `INSERT INTO sewrelay.extraction_input_evidence(owner_id,order_id,order_revision,quote_id,quote_revision,fixture_id,masked_source,source_hash,masking_version)
@@ -93,6 +116,7 @@ export async function storeFixtureSuggestionForSession(pool: Pool, token: unknow
       return previous.outcome === "suggested"
         ? { status:"suggested",attempts:previous.attempts,suggestion:previous.suggestion,sourceHash,id:previous.suggestion_id,evidenceId }
         : { status:"manual_fallback",reason:previous.reason,attempts:previous.attempts,evidenceId,
+          ...(previous.reason === warning?.code && warning ? { warning } : {}),
           ...(previous.guidance ? { guidance:previous.guidance } : {}) };
     }
     const log: ValidationAttempt[] = [];

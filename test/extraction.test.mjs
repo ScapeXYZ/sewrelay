@@ -7,6 +7,7 @@ import { missingInformation } from "../server/extraction/grounding.ts";
 import * as provider from "../server/extraction/provider.ts";
 import { verifySuggestion } from "../server/extraction/grounding.ts";
 import { storeFixtureSuggestionForSession } from "../server/extraction/service.ts";
+import { maskExtractionInput } from "../server/extraction/masking.ts";
 
 const fixtures = JSON.parse(readFileSync(new URL("../server/extraction/recorded.json",import.meta.url),"utf8"));
 const context = { orderId:"synthetic-order", orderRevision:1, quoteId:"synthetic-existing-quote",
@@ -33,6 +34,30 @@ test("synthetic ambiguous numeric contact or account data is withheld and requir
   assert.equal(masked.length,source.length);
   assert.doesNotMatch(masked,/0123456789|12345678901|202 555 0100|10987654321/);
   assert.equal(runFixtureExtraction("synthetic-unrecorded",source,context).reason,"ambiguous_sensitive_value");
+});
+
+test("synthetic policy preserves both naira forms and masks explicit Nigerian phones", () => {
+  const source = "Materials: \u20a61,500,000\nLabour: \u20a61500000\nCall +234 801 555 0100 or 08015550100";
+  const masked = maskPrivateText(source);
+  assert.equal(masked,"Materials: \u20a61,500,000\nLabour: \u20a61500000\nCall " + "*".repeat(17) + " or " + "*".repeat(11));
+  assert.equal(masked.length,source.length);
+});
+
+test("synthetic ambiguous business amounts survive only in private review and block provider attempts", () => {
+  const source = "Materials: 08015550100\nLabour: 12345678901\nPhone: +234 801 555 0100";
+  const prepared = maskExtractionInput(source);
+  assert.equal(prepared.reviewText,"Materials: 08015550100\nLabour: 12345678901\nPhone: " + "*".repeat(17));
+  assert.equal(prepared.reviewText.length,source.length);
+  assert.equal(prepared.text.length,source.length);
+  assert.doesNotMatch(prepared.text,/08015550100|12345678901|801 555/);
+  const result = runFixtureExtraction("synthetic-ambiguous-business-amount",source,context,() => assert.fail("attempt must be blocked"));
+  assert.equal(result.status,"manual_fallback");
+  assert.equal(result.attempts,0);
+  assert.deepEqual(result.warning,{code:"ambiguous_sensitive_value",spans:[
+    {start:11,end:22},{start:31,end:42},
+  ]});
+  for (const span of result.warning.spans) assert.equal(prepared.reviewText.slice(span.start,span.end),source.slice(span.start,span.end));
+  assert.doesNotMatch(JSON.stringify(result),/08015550100|12345678901|801 555/);
 });
 
 test("synthetic grounding rejects partial and complete masks, altered substrings and mismatched values", () => {

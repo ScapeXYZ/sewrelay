@@ -33,8 +33,8 @@ export function runFixtureExtraction(id: string, source: string, context: Extrac
   if (injection.some(rule => rule.test(source.normalize("NFKC").replace(/[\u200B-\u200F\uFEFF]/gu,"")))) {
     return fallback("injection_detected",0);
   }
-  const {text:masked,ambiguous} = maskExtractionInput(source);
-  if (ambiguous) return fallback("ambiguous_sensitive_value",0);
+  const {text:masked,warning} = maskExtractionInput(source);
+  if (warning) return {...fallback(warning.code,0),warning};
   const fixture = recordedFixture(id);
   if (!fixture || source !== fixture.source) return fallback("unknown_fixture",0);
   const kind = extractionKind(fixture.kind,"fixture kind");

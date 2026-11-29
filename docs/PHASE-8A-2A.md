@@ -125,3 +125,28 @@ For a fresh disposable PostgreSQL database, use the [isolated rerun procedure](P
 | Typecheck, lint and production build | 0 each | No typecheck or lint diagnostics. Production route table generated. |
 | `npm audit --json --registry=https://registry.npmjs.org` | 0 | 0 known vulnerabilities. |
 | Git diff checks and staged Gitleaks | 0 each | No whitespace errors or secret findings. |
+
+## Ambiguous-value policy correction
+
+Baseline `f271493e48403617bc126471c2133cd52fd6e90d`. The tests were written and run before changing the implementation. The earlier privacy record documents v1. The current policy is `sewrelay-mask/v2` and uses the existing version column from migration 010. No new migration or historical rewrite was needed.
+
+| Named regression | Before implementation | After implementation |
+| --- | --- | --- |
+| synthetic policy preserves both naira forms and masks explicit Nigerian phones | Passed. The existing code preserved both `₦1,500,000` and `₦1500000` and masked both `+234` and leading-zero phone formats in contact text. | Passed. |
+| synthetic ambiguous business amounts survive only in private review and block provider attempts | Failed because the owner-only review text was absent. The older behavior blocked submission but discarded the owner-review copy. | Passed. Ambiguous phone- and account-like amounts stayed exact at the original offsets in the private copy. The warning reported offsets only, and the processing path consumed zero responses. |
+| fixture ambiguity review is owner-only and original values stay out of audit and business facts | Failed before fixture setup with `unknown_fixture`. After adding only the synthetic fixture, it still failed because the explicit warning was absent (`Cannot read properties of undefined (reading 'code')`). | Passed. Authenticated owner review returned the private copy, cross-owner and anonymous access were denied, and no suggestion or business change was created. |
+
+`node --test test/extraction.test.mjs` initially returned `tests 47, pass 46, fail 1` (exit 1). After the implementation and addition of the dedicated ambiguity fixture it returned `tests 48, pass 48, fail 0` (exit 0). Both red runs of `node --test --test-name-pattern 'fixture ambiguity review' test/postgres.integration.mjs` returned `tests 1, pass 0, fail 1` (exit 1) against PostgreSQL 16.16. The database acceptance suite reran the same named test. The 35 original fixture entries and expected outcomes were retained.
+
+[Masking v2](../server/extraction/masking.ts) creates a redacted evidence copy and a separate review copy. Clearly identified private values are masked in both. An ambiguous amount is preserved in the review copy and redacted at matching UTF-16 offsets in evidence. The [provider preflight](../server/extraction/provider.ts) stops on an ambiguity warning before reading any fixture response. The [authenticated review service](../server/extraction/service.ts) retrieves the private copy only for the owner and the associated blocked evidence. It reconstructs the copy from the recorded synthetic fixture. The audit and normal extraction responses carry the redacted evidence, safe reason or offsets only. No live provider or third-party plugin received data.
+
+The future review UI must show the warning and let the owner resolve it through a separately validated manual edit. This increment adds no UI, external processing path or automatic promotion. The fixture-only path does not store originals for future arbitrary input.
+
+| Acceptance command | Exit | Observed output |
+| --- | ---: | --- |
+| `npm test` | 0 | `tests 98, pass 98, fail 0` |
+| `npm run test:db` | 0 | `tests 132, pass 132, fail 0` |
+| Dependency and origin coverage guards | 0 each | 170 lockfile entries checked and 13 production mutation checks matched. |
+| Typecheck, lint and production build | 0 each | No diagnostics. Production build generated the route table. |
+| `npm audit --json --registry=https://registry.npmjs.org` | 0 | 0 known vulnerabilities reported. |
+| Git diff checks and staged Gitleaks | 0 each | No whitespace errors or secret findings. |
