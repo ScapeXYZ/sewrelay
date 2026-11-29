@@ -2,12 +2,90 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createHash } from "node:crypto";
-import { fixturePromptHash, fixturePromptVersion, maskPrivateText, runFixtureExtraction } from "../server/extraction/provider.ts";
+import { canonicalFixtureContract, fixtureContract, fixturePromptHash, maskPrivateText, runFixtureExtraction } from "../server/extraction/provider.ts";
 import { missingInformation } from "../server/extraction/grounding.ts";
+import * as provider from "../server/extraction/provider.ts";
+import { verifySuggestion } from "../server/extraction/grounding.ts";
+import { storeFixtureSuggestionForSession } from "../server/extraction/service.ts";
 
 const fixtures = JSON.parse(readFileSync(new URL("../server/extraction/recorded.json",import.meta.url),"utf8"));
 const context = { orderId:"synthetic-order", orderRevision:1, quoteId:"synthetic-existing-quote",
   recipientReference:"synthetic-manual-recipient", sourceReference:"synthetic-fixture" };
+
+test("synthetic business figures and typed identifiers survive masking byte for byte", () => {
+  const source = "Revenue: \u20a61,500,000\nMaterials: NGN 08012345678.00\nLabour: USD 12345678901\n" +
+    "Delivery: 2035-12-10\nQuantity: 12\nOrder number: 08012345678\nQuotation number: QT-08012345678\nBusiness ID: 08012345678";
+  assert.equal(maskPrivateText(source),source);
+});
+
+test("synthetic local, international and private identifiers are masked at unchanged offsets", () => {
+  const source = "Phone: 0801 234 5678\nCall +44 (7700) 900123 or +1-202-555-0100\n" +
+    "Email: synthetic@example.invalid\nAccount number: 0123456789\nPersonal name: Synthetic Person\nNIN: 12345678901\nDelivery: 2035-12-10";
+  const masked = maskPrivateText(source);
+  assert.equal(masked.length,source.length);
+  assert.equal(masked.indexOf("Delivery:"),source.indexOf("Delivery:"));
+  assert.doesNotMatch(masked,/0801|7700|555-0100|example\.invalid|0123456789|Synthetic Person|12345678901/);
+});
+
+test("synthetic ambiguous numeric contact or account data is withheld and requires manual review", () => {
+  const source = "Reference: 0123456789\nItem: Batch 12345678901\nUnclassified: 202 555 0100\nDelivery: 10987654321";
+  const masked = maskPrivateText(source);
+  assert.equal(masked.length,source.length);
+  assert.doesNotMatch(masked,/0123456789|12345678901|202 555 0100|10987654321/);
+  assert.equal(runFixtureExtraction("synthetic-unrecorded",source,context).reason,"ambiguous_sensitive_value");
+});
+
+test("synthetic grounding rejects partial and complete masks, altered substrings and mismatched values", () => {
+  const fixture = fixtures.find(item => item.id === "synthetic-pidgin-order");
+  const original = JSON.parse(fixture.responses[0]);
+  const field = original.fields.description;
+  for (const masked of ["*"+field.text.slice(1),"*".repeat(field.text.length)]) {
+    const output = structuredClone(original);
+    output.fields.description.text = output.fields.description.value = masked;
+    const source = fixture.source.slice(0,field.start)+masked+fixture.source.slice(field.end);
+    assert.throws(() => verifySuggestion("order",source,output,context),{code:"ungrounded_value"});
+  }
+  for (const key of ["text","value"]) {
+    const output = structuredClone(original);
+    output.fields.description[key] += " altered";
+    assert.throws(() => verifySuggestion("order",fixture.source,output,context),{code:"ungrounded_value"});
+  }
+});
+
+test("synthetic full contract hash binds instructions and the runtime output schema", () => {
+  const { fixtureContract, hashFixtureContract, parseFixtureOutput } = provider;
+  assert.ok(fixtureContract,"full fixture contract artifact is missing");
+  assert.equal(hashFixtureContract(fixtureContract),fixturePromptHash);
+  const changedInstructions = structuredClone(fixtureContract);
+  changedInstructions.instructions += "\nAdditional system instruction.";
+  assert.notEqual(hashFixtureContract(changedInstructions),fixturePromptHash);
+  const changedSchema = structuredClone(fixtureContract);
+  changedSchema.outputSchema.claim.properties.text.maxLength = 3;
+  assert.notEqual(hashFixtureContract(changedSchema),fixturePromptHash);
+  const fixture = fixtures.find(item => item.id === "synthetic-pidgin-order");
+  const raw = JSON.parse(fixture.responses[0]);
+  assert.doesNotThrow(() => parseFixtureOutput(fixtureContract,"order",raw));
+  assert.throws(() => parseFixtureOutput(changedSchema,"order",raw));
+  const control = structuredClone(raw);
+  control.fields.description.value += "\n";
+  assert.throws(() => parseFixtureOutput(fixtureContract,"order",control));
+  assert.equal(hashFixtureContract(Object.fromEntries(Object.entries(fixtureContract).reverse())),fixturePromptHash);
+});
+
+test("synthetic two failed attempts fall back and operational errors omit sensitive markers", async () => {
+  const fixture = fixtures.find(item => item.id === "synthetic-retry-budget-exhausted");
+  const attempts = [];
+  const result = runFixtureExtraction(fixture.id,fixture.source,context,entry => attempts.push(entry));
+  assert.equal(result.status,"manual_fallback");
+  assert.deepEqual(attempts.map(entry => entry.outcome),["invalid_json","invalid_json"]);
+  const marker = "SYNTHETIC_RAW_INPUT_AND_OUTPUT_MARKER";
+  const pool = {connect:async () => { throw new Error(marker); }};
+  await assert.rejects(storeFixtureSuggestionForSession(pool,undefined,{}),error => {
+    assert.doesNotMatch(error.stack + JSON.stringify(error),new RegExp(marker));
+    assert.equal(error.code,"extraction_unavailable");
+    return true;
+  });
+});
 
 for (const fixture of fixtures) {
   test("fixture evaluation: " + fixture.id + " → " + fixture.expected.status + (fixture.expected.reason ? " (" + fixture.expected.reason + ")" : ""), () => {
@@ -55,7 +133,7 @@ test("synthetic quotation guidance asks only for absent or blank fields without 
 });
 
 test("synthetic attempt trace records actual bounded attempts and version hash, with no injection output", () => {
-  assert.equal(fixturePromptHash,createHash("sha256").update(fixturePromptVersion,"utf8").digest("hex"));
+  assert.equal(fixturePromptHash,createHash("sha256").update(canonicalFixtureContract(fixtureContract),"utf8").digest("hex"));
   const fixture = fixtures.find(item => item.id === "synthetic-one-retry");
   const log = [];
   runFixtureExtraction(fixture.id,fixture.source,context,attempt => log.push(attempt));

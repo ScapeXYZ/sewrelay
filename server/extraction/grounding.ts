@@ -1,23 +1,11 @@
 import { atomicAmount } from "../intake-input.ts";
 import { parseOrder, parseSupplierQuote } from "../../src/schemas.ts";
-import { choice, integer, object, reference, ValidationError } from "../../src/validation.ts";
+import { choice, integer, reference } from "../../src/validation.ts";
+import { fixtureContract, parseFixtureOutput, type Claim } from "./contract.ts";
 
 export const extractionKind = choice(["order","quotation"]);
 export type ExtractionKind = ReturnType<typeof extractionKind>;
 type Field = { start: number; end: number; text: string };
-const text = (input: unknown, path: string) => {
-  if (typeof input !== "string" || !input.length || input.length > 400 || /\p{C}/u.test(input)) {
-    throw new ValidationError(path,"expected bounded plain text");
-  }
-  return input;
-};
-const span = object({ start:integer(0,8000), end:integer(0,8000), text, value:text });
-const orderResult = object({ kind:choice(["order"]), fields:object({
-  description:span, quantity:span, unit:span, revenue:span, delivery:span,
-}) });
-const quoteResult = object({ kind:choice(["quotation"]), fields:object({
-  materials:span, labor:span, availability:span, delivery:span, validFrom:span, expires:span,
-}) });
 
 const labels = {
   description:["item","work"], quantity:["quantity","how many"], unit:["unit"],
@@ -29,7 +17,7 @@ type Role = keyof typeof labels;
 
 export type ExtractionContext = { orderId:string; orderRevision:number; quoteId:string | null; recipientReference:string | null; sourceReference:string };
 export type Failure = "injection_detected" | "unknown_fixture" | "provider_exhausted" | "invalid_json" | "schema_invalid" |
-  "missing_field" | "contradictory_field" | "ungrounded_value" | "unsupported_value" | "mixed_currency";
+  "missing_field" | "contradictory_field" | "ungrounded_value" | "unsupported_value" | "mixed_currency" | "ambiguous_sensitive_value";
 
 export class GroundingError extends Error {
   constructor(readonlyCode: Failure) {
@@ -53,11 +41,6 @@ function groundedLines(source: string) {
   return (role: Role) => labels[role].flatMap(label => values.get(label) ?? []);
 }
 
-const requiredRoles = {
-  order: ["description","quantity","unit","revenue","delivery"],
-  quotation: ["materials","labor","availability","delivery","validFrom","expires"],
-} as const satisfies Record<ExtractionKind,readonly Role[]>;
-
 const questions: Record<Role,string> = {
   description:"the item or work description", quantity:"the quantity", unit:"the unit",
   revenue:"the customer price and currency", materials:"the material cost and currency",
@@ -67,7 +50,8 @@ const questions: Record<Role,string> = {
 
 export function missingInformation(kind: ExtractionKind, source: string) {
   const lookup = groundedLines(source);
-  const missing = requiredRoles[kind].flatMap(role => {
+  const roles = Object.keys(fixtureContract.outputSchema.variants[kind].properties.fields.properties) as Role[];
+  const missing = roles.flatMap(role => {
     const matches = lookup(role);
     if (!matches.length || (matches.length === 1 && matches[0]?.text === "")) {
       return [{ field:role, basis:matches.length ? "blank" : "absent", spans:matches }];
@@ -116,17 +100,17 @@ function availability(raw: string) {
 
 export function verifySuggestion(kind: ExtractionKind, source: string, output: unknown, context: ExtractionContext) {
   const recorded = requiredLine(source);
-  const requireClaim = (role: Role, field: ReturnType<typeof span>) => {
+  const requireClaim = (role: Role, field: Claim) => {
     const exact = recorded(role);
     if (field.start !== exact.start || field.end !== exact.end || field.text !== exact.text ||
-        source.slice(field.start,field.end) !== field.text || field.text.includes("***")) reject("ungrounded_value");
+        source.slice(field.start,field.end) !== field.text || field.text.includes("*")) reject("ungrounded_value");
     return field.text;
   };
-  const verifyValue = (claim: ReturnType<typeof span>, value: string | number) => {
+  const verifyValue = (claim: Claim, value: string | number) => {
     if (claim.value !== String(value)) reject("ungrounded_value");
   };
   if (kind === "order") {
-    const { fields } = orderResult(output,"suggestion");
+    const { fields } = parseFixtureOutput(fixtureContract,kind,output);
     const description = requireClaim("description",fields.description);
     const quantityText = requireClaim("quantity",fields.quantity);
     if (!/^[1-9]\d{0,15}$/.test(quantityText)) reject("unsupported_value");
@@ -142,7 +126,7 @@ export function verifySuggestion(kind: ExtractionKind, source: string, output: u
     return { kind, fields, values:{ specification:core.specification, currency:core.currency, decimals:core.decimals,
       customerRevenue:core.customerRevenue, deliveryDeadline:core.deliveryDeadline } };
   }
-  const { fields } = quoteResult(output,"suggestion");
+  const { fields } = parseFixtureOutput(fixtureContract,kind,output);
   const materials = fiat(requireClaim("materials",fields.materials));
   const labor = fiat(requireClaim("labor",fields.labor));
   if (materials.currency !== labor.currency) reject("mixed_currency");

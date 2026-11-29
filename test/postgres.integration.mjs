@@ -13,7 +13,7 @@ import { saveRecipientForSession } from "../server/recipients.ts";
 import { buildSourcingReview } from "../server/sourcing-review.ts";
 import { paymentAuthorizationBoundary } from "../server/authorization-boundary.ts";
 import { listFixtureSuggestionsForSession, listFixtureValidationForSession, storeFixtureSuggestionForSession } from "../server/extraction/service.ts";
-import { fixturePromptVersion, maskPrivateText, recordedFixture } from "../server/extraction/provider.ts";
+import { canonicalFixtureContract, fixtureContract, maskingVersion, maskPrivateText, recordedFixture } from "../server/extraction/provider.ts";
 
 const adminUrl = process.env.SEWRELAY_TEST_ADMIN_URL;
 const appUrl = process.env.SEWRELAY_TEST_APP_URL;
@@ -1182,7 +1182,8 @@ test("fixture audit links immutable masked evidence, rejected attempts and eligi
   const denied = audit.find(row => row.evidence_id === failure.evidenceId);
   assert.equal(denied.provider,"sewrelay-recorded-fixtures");
   assert.equal(denied.model,"none");
-  assert.equal(denied.prompt_hash,createHash("sha256").update(fixturePromptVersion,"utf8").digest("hex"));
+  assert.equal(denied.masking_version,maskingVersion);
+  assert.equal(denied.prompt_hash,createHash("sha256").update(canonicalFixtureContract(fixtureContract),"utf8").digest("hex"));
   assert.equal(denied.masked_source,maskPrivateText(recordedFixture(failureRequest.fixtureId).source));
   assert.equal(denied.source_hash,createHash("sha256").update(denied.masked_source,"utf8").digest("hex"));
   assert.equal(denied.suggestion_id,null);
@@ -1191,12 +1192,17 @@ test("fixture audit links immutable masked evidence, rejected attempts and eligi
   assert.ok(denied.captured_at instanceof Date && denied.recorded_at instanceof Date);
   assert.deepEqual(denied.guidance,failure.guidance);
   const passed = audit.find(row => row.evidence_id === accepted.evidenceId);
+  assert.equal(passed.masking_version,maskingVersion);
   assert.equal(passed.suggestion_id,accepted.id);
   assert.deepEqual(passed.attempt_log.map(attempt => attempt.outcome),["invalid_json","accepted"]);
   assert.equal((await listFixtureSuggestionsForSession(app,token,fixture.id))[0].evidence_id,accepted.evidenceId);
   assert.deepEqual(await listFixtureValidationForSession(app,otherToken,fixture.id),[]);
   await assert.rejects(listFixtureValidationForSession(app,undefined,fixture.id),/unauthorized/);
   assert.deepEqual(await readOrderForSession(app,token,fixture.id),before);
+  await assert.rejects(admin.query("UPDATE sewrelay.extraction_input_evidence SET masking_version='sewrelay-mask/v999' WHERE id=$1",[failure.evidenceId]),{code:"55000"});
+  await assert.rejects(app.query(`INSERT INTO sewrelay.extraction_input_evidence(owner_id,order_id,order_revision,fixture_id,masked_source,source_hash)
+    SELECT owner_id,order_id,order_revision,'synthetic-unversioned',masked_source,source_hash
+    FROM sewrelay.extraction_input_evidence WHERE id=$1`,[failure.evidenceId]),{code:"23514"});
   for (const table of ["extraction_input_evidence","extraction_validation_runs"]) {
     for (const [pool,code] of [[app,"42501"],[admin,"55000"]]) {
       for (const sql of [`UPDATE sewrelay.${table} SET owner_id=owner_id WHERE false`,

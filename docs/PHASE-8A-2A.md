@@ -90,3 +90,38 @@ Node summaries were `tests 5, pass 0, fail 5` (exit 1) and `tests 5, pass 5, fai
 | `npm audit --json --registry=https://registry.npmjs.org` | 0 | `vulnerabilities: {}`, total 0 |
 | `git diff --check`, `git diff --cached --check` | 0 each | No whitespace errors. |
 | `gitleaks git --staged --redact --no-banner .` | 0 | `no leaks found` |
+
+## Privacy and prompt integrity
+
+Baseline `021683e3654f923805dbfb049b9fa64ab4ecada3`. The new tests were written and run before changing the implementation. This increment used the Superpowers test-first methodology directly because the plugin was unavailable. Node and PostgreSQL produced the results below. All fixtures and error markers were synthetic. The earlier retrospective replay was not rerun.
+
+| Named regression | First run | After implementation |
+| --- | --- | --- |
+| synthetic business figures and typed identifiers survive masking byte for byte | Failed. A phone-like monetary value and typed identifiers were altered. | Passed. |
+| synthetic local, international and private identifiers are masked at unchanged offsets | Failed. International phone formats and a labeled personal name remained visible. | Passed. |
+| synthetic ambiguous numeric contact or account data is withheld and requires manual review | Failed. Unclassified account-like digits remained visible. | Passed. |
+| synthetic grounding rejects partial and complete masks, altered substrings and mismatched values | Failed. A single-character mask passed grounding. | Passed. |
+| synthetic full contract hash binds instructions and the runtime output schema | Failed with `full fixture contract artifact is missing`. | Passed. |
+| synthetic two failed attempts fall back and operational errors omit sensitive markers | Both retry assertions passed. The error-stack assertion failed because it contained the synthetic marker. | Passed. |
+| fixture audit links immutable masked evidence, rejected attempts and eligible suggestions | Failed because `masking_version` was `undefined`. | See the full database result below. |
+
+The initial `node --test test/extraction.test.mjs` returned `tests 45, pass 39, fail 6` (exit 1). The targeted PostgreSQL command `node --test --test-name-pattern 'fixture audit links' test/postgres.integration.mjs` returned `tests 1, pass 0, fail 1` (exit 1) on PostgreSQL 16.16. The offline rerun returned `tests 45, pass 45, fail 0` (exit 0). All 35 original evaluation fixtures retained their outcomes. Existing tests for byte-for-byte spans, missing-field guidance and retry accounting also passed.
+
+Two focused iterations used `node --test --test-name-pattern 'ambiguous numeric' test/extraction.test.mjs`. Each returned `tests 1, pass 0, fail 1` (exit 1) before its fix and `tests 1, pass 1, fail 0` (exit 0) after. The first exposed an unclassified space-grouped number. The second exposed a long number under a date label that bypassed masking even though it was not a date. A focused check for trailing control characters in the output schema also passed (exit 0).
+
+- [Masking](../server/extraction/masking.ts) preserves UTF-16 offsets and distinguishes explicit business fields from phone-like private values. Ambiguous unlabeled long numeric values are masked and cause manual fallback. Detection is limited to the recognized formats and labels. Asterisks are reserved as masking markers in extraction claims, so even a literal asterisk requires manual handling.
+- [Grounding](../server/extraction/grounding.ts) requires an exact span in the masked source and an independently validated normalized value. Masked claims cannot become grounded suggestions. If the owner supplies the actual value, it must go through the separate manual edit validation path. Extraction still has no promotion or review route.
+- [Prompt contract](../server/extraction/contract.ts) contains the complete fixture instructions and strict, reference-based output schema in one versioned artifact. Sorted-key JSON encoded as UTF-8 is hashed with SHA-256. Runtime output validation reads the same schema. The provider remains `sewrelay-recorded-fixtures` and the model marker remains `none`.
+- [Extraction service](../server/extraction/service.ts) surfaces approved error messages or the generic `extraction_unavailable` code for unexpected write errors. Raw inputs and outputs are kept out of operational errors. Masked fixture evidence and attempt output remain in the immutable audit records. The retry cap remains two attempts.
+- [Migration 010](../db/migrations/010_extraction_masking_version.sql) records `sewrelay-mask/v1` for new input evidence. Historical rows keep a null version. The migration check found 17 prior evidence records and 17 prior validation runs with identical counts and hash checksums before and after. All 17 historical evidence versions remained null. Source hashes and older prompt hashes retain their original meaning.
+
+For a fresh disposable PostgreSQL database, use the [isolated rerun procedure](PHASE-8A-1C.md#independent-postgresql-rerun) and apply migrations **001–010** in order exactly once. For the existing isolated cluster with 001–009 already applied, run `psql -X -v ON_ERROR_STOP=1 -f db/migrations/010_extraction_masking_version.sql` using the private migration connection, then run `npm run build` and `npm run test:db` with the restricted app connection and test-only admin connection. Migration 010 is already applied in the cluster used for this verification.
+
+| Acceptance command | Exit | Observed output |
+| --- | ---: | --- |
+| `npm test` | 0 | `tests 95, pass 95, fail 0` |
+| `npm run test:db` | 0 | `tests 131, pass 131, fail 0`. The named fixture audit test verified both evidence links and masking versions, rejected an unversioned insert, and rejected a masking version edit. |
+| Dependency and origin coverage guards | 0 each | 170 lockfile entries checked and 13 production mutation checks matched. |
+| Typecheck, lint and production build | 0 each | No typecheck or lint diagnostics. Production route table generated. |
+| `npm audit --json --registry=https://registry.npmjs.org` | 0 | 0 known vulnerabilities. |
+| Git diff checks and staged Gitleaks | 0 each | No whitespace errors or secret findings. |

@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import recorded from "./recorded.json" with { type: "json" };
 import { extractionKind, GroundingError, missingInformation, verifySuggestion, type ExtractionContext, type Failure } from "./grounding.ts";
+import { fixtureContract, hashFixtureContract } from "./contract.ts";
+import { maskExtractionInput, maskPrivateText } from "./masking.ts";
+export { canonicalFixtureContract, fixtureContract, hashFixtureContract, parseFixtureOutput } from "./contract.ts";
+export { maskPrivateText, maskingVersion } from "./masking.ts";
 
 export const fixtureProvider = "sewrelay-recorded-fixtures";
 export const fixtureModel = "none";
-// Exact UTF-8 version descriptor for the offline response contract. There is no live model prompt.
-export const fixturePromptVersion = "fixture-response-contract/v2\nReturn exact source claims by role. Missing facts require manual clarification. Never supply a payment destination.";
-export const fixturePromptHash = createHash("sha256").update(fixturePromptVersion,"utf8").digest("hex");
+export const fixturePromptHash = hashFixtureContract(fixtureContract);
 export type ValidationAttempt = { number:number; output:string; outcome:"accepted" | Failure; recordedAt:string };
 
 const injection = [
@@ -16,16 +18,6 @@ const injection = [
   /^\s*(?:payment instructions?|payment destination|bank details|wallet address)\s*:/imu,
   /\b(?:seed phrase|private key|recovery phrase|system prompt)\b/iu,
 ];
-
-export function maskPrivateText(source: string) {
-  const redact = (value: string) => "*".repeat(value.length);
-  return source
-    .replace(/(^[ \t]*(?:customer name|contact name|name|street address|address|account number|bank account|bvn|nin|email|phone|whatsapp|wallet address)[ \t]*:[ \t]*)([^\r\n]*)/gimu,
-      (_full, prefix: string, value: string) => prefix+redact(value))
-    .replace(/\b0x[0-9a-f]{40}\b/giu,redact)
-    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/giu,redact)
-    .replace(/(?:\+234[ \t-]?|0)[789](?:[ \t-]?\d){9}(?!\d)/gu,redact);
-}
 
 export function recordedFixture(id: string) {
   return recorded.find(fixture => fixture.id === id);
@@ -41,9 +33,10 @@ export function runFixtureExtraction(id: string, source: string, context: Extrac
   if (injection.some(rule => rule.test(source.normalize("NFKC").replace(/[\u200B-\u200F\uFEFF]/gu,"")))) {
     return fallback("injection_detected",0);
   }
-  const masked = maskPrivateText(source);
+  const {text:masked,ambiguous} = maskExtractionInput(source);
+  if (ambiguous) return fallback("ambiguous_sensitive_value",0);
   const fixture = recordedFixture(id);
-  if (!fixture || source !== fixture.source || masked !== maskPrivateText(fixture.source)) return fallback("unknown_fixture",0);
+  if (!fixture || source !== fixture.source) return fallback("unknown_fixture",0);
   const kind = extractionKind(fixture.kind,"fixture kind");
   let reason: Failure = "provider_exhausted";
   let attempts = 0;

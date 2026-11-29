@@ -3,10 +3,17 @@ import type { Pool } from "pg";
 import { requireOwner } from "../foundation.ts";
 import { readOwnerOrder } from "../intake.ts";
 import { isOrderId } from "../intake-input.ts";
-import { fixtureModel, fixturePromptHash, fixtureProvider, maskPrivateText, recordedFixture,
+import { fixtureModel, fixturePromptHash, fixtureProvider, maskingVersion, maskPrivateText, recordedFixture,
   runFixtureExtraction, type ValidationAttempt } from "./provider.ts";
 
 type Database = Pick<Pool, "query">;
+const publicErrors = new Set(["unauthorized","Order unavailable","Order revision changed","Current quotation revision required",
+  "Fixture evidence changed","Recorded suggestion changed"]);
+
+function safeExtractionError(error: unknown) {
+  if (error instanceof Error && publicErrors.has(error.message)) return new Error(error.message);
+  return Object.assign(new Error("Extraction unavailable"),{code:"extraction_unavailable"});
+}
 
 export async function listFixtureSuggestionsForSession(db: Database, token: unknown, orderId: string) {
   const owner = await requireOwner(db,token);
@@ -14,9 +21,12 @@ export async function listFixtureSuggestionsForSession(db: Database, token: unkn
   const { rows } = await db.query(
     `SELECT s.id,s.order_revision,s.quote_id,s.quote_revision,s.kind,s.fixture_id,s.source_hash,s.attempts,s.suggestion,s.recorded_at,a.evidence_id
        FROM sewrelay.extraction_suggestions s
-       LEFT JOIN sewrelay.extraction_validation_runs a ON (a.owner_id,a.suggestion_id,a.prompt_hash)=(s.owner_id,s.id,$3)
+       LEFT JOIN LATERAL (
+         SELECT evidence_id FROM sewrelay.extraction_validation_runs
+          WHERE (owner_id,suggestion_id)=(s.owner_id,s.id) ORDER BY recorded_at DESC,evidence_id LIMIT 1
+       ) a ON true
       WHERE s.owner_id=$1 AND s.order_id=$2 ORDER BY s.recorded_at,s.id`,
-    [owner.id,orderId,fixturePromptHash],
+    [owner.id,orderId],
   );
   return rows;
 }
@@ -25,7 +35,7 @@ export async function listFixtureValidationForSession(db: Database, token: unkno
   const owner = await requireOwner(db,token);
   if (!isOrderId(orderId)) return [];
   const { rows } = await db.query(
-    `SELECT e.fixture_id,e.order_revision,e.quote_id,e.quote_revision,e.masked_source,e.source_hash,e.recorded_at AS captured_at,
+    `SELECT e.fixture_id,e.order_revision,e.quote_id,e.quote_revision,e.masked_source,e.source_hash,e.masking_version,e.recorded_at AS captured_at,
             a.evidence_id,a.suggestion_id,a.provider,a.model,a.prompt_hash,a.outcome,a.reason,a.attempts,a.attempt_log,a.guidance,a.recorded_at
        FROM sewrelay.extraction_input_evidence e JOIN sewrelay.extraction_validation_runs a
          ON (a.owner_id,a.evidence_id)=(e.owner_id,e.id)
@@ -38,7 +48,8 @@ export async function listFixtureValidationForSession(db: Database, token: unkno
 export async function storeFixtureSuggestionForSession(pool: Pool, token: unknown, request: {
   orderId:string; expectedRevision:number; fixtureId:string; quoteId?:string; expectedQuoteRevision?:number;
 }) {
-  const db = await pool.connect();
+  const db = await pool.connect().catch(() => { throw safeExtractionError(undefined); });
+  let discarded = false;
   try {
     await db.query("BEGIN");
     const owner = await requireOwner(db,token);
@@ -63,13 +74,13 @@ export async function storeFixtureSuggestionForSession(pool: Pool, token: unknow
     const masked = maskPrivateText(fixture.source);
     const sourceHash = createHash("sha256").update(masked,"utf8").digest("hex");
     const { rows: [insertedEvidence] } = await db.query<{ id:string }>(
-      `INSERT INTO sewrelay.extraction_input_evidence(owner_id,order_id,order_revision,quote_id,quote_revision,fixture_id,masked_source,source_hash)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING RETURNING id`, [...key,masked,sourceHash],
+      `INSERT INTO sewrelay.extraction_input_evidence(owner_id,order_id,order_revision,quote_id,quote_revision,fixture_id,masked_source,source_hash,masking_version)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING RETURNING id`, [...key,masked,sourceHash,maskingVersion],
     );
     const evidenceId = insertedEvidence?.id ?? (await db.query<{ id:string }>(
       `SELECT id FROM sewrelay.extraction_input_evidence WHERE owner_id=$1 AND order_id=$2 AND order_revision=$3
-       AND quote_id IS NOT DISTINCT FROM $4 AND quote_revision IS NOT DISTINCT FROM $5 AND fixture_id=$6 AND source_hash=$7`,
-      [...key,sourceHash],
+       AND quote_id IS NOT DISTINCT FROM $4 AND quote_revision IS NOT DISTINCT FROM $5 AND fixture_id=$6 AND source_hash=$7 AND masking_version=$8`,
+      [...key,sourceHash,maskingVersion],
     )).rows[0]?.id;
     if (!evidenceId) throw new Error("Fixture evidence changed");
     const { rows:[previous] } = await db.query(
@@ -113,9 +124,16 @@ export async function storeFixtureSuggestionForSession(pool: Pool, token: unknow
     await db.query("COMMIT");
     return { ...result,id,evidenceId };
   } catch (error) {
-    await db.query("ROLLBACK");
-    throw error;
+    try {
+      await db.query("ROLLBACK");
+    } catch {
+      discarded = true;
+      db.release(true);
+      throw safeExtractionError(undefined);
+    }
+    throw safeExtractionError(error);
   } finally {
-    db.release();
+    // A failed rollback already discarded the connection.
+    if (!discarded) db.release();
   }
 }
