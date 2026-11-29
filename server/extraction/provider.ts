@@ -43,13 +43,14 @@ export function runFixtureExtraction(id: string, source: string, context: Extrac
 }
 
 // The caller has verified the raw evidence and owner decisions in a locked transaction.
-export function runPreparedQuotationFixture(id:string, raw:string, prepared:string, context:ExtractionContext) {
+export function runPreparedQuotationFixture(id:string, raw:string, prepared:string, context:ExtractionContext,
+  recordAttempt?: (attempt:ValidationAttempt) => void) {
   const preparedInputHash = createHash("sha256").update(prepared,"utf8").digest("hex");
   const result = prepared.length !== raw.length || raw.length > 8000 || recordedFixture(id)?.kind !== "quotation"
     ? fallback("unknown_fixture",0)
     : detectsFixtureInjection(raw) || detectsFixtureInjection(prepared)
       ? fallback("injection_detected",0)
-      : consumeFixture(id,raw,prepared,context);
+      : consumeFixture(id,raw,prepared,context,recordAttempt);
   return {result,preparedInputHash};
 }
 

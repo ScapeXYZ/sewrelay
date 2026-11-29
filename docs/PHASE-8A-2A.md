@@ -248,3 +248,36 @@ The first typecheck exited 2 with TS7053 because TypeScript inferred a possible 
 | Git diff checks and staged Gitleaks | 0 each | No whitespace errors or secret findings. |
 
 All 232 baseline tests and the original fixture corpus were retained. The new tests and migration checks ran locally using Node, the PostgreSQL 16.16 test cluster, Git and Gitleaks. No real evidence or credentials were passed to a provider or plugin.
+
+## Raw-backed run persistence integration
+
+Baseline `1f6063d849fa2b3bafed8baa4bb84c568dc0ed2d`. This increment preserves the existing masking, raw evidence, owner decisions and run gates. All test inputs were synthetic.
+
+[Migration 013](../db/migrations/013_raw_extraction_run_evidence.sql) adds an immutable private detail row for new raw-backed run receipts. It enforces the SHA-256 of the exact prepared UTF-8 input and matches the owner, run ID, input hash, prompt hash, attempt count and outcome to the parent receipt. The fixture runner stores the receipt and its details in the same transaction. The details include the recorded-fixture provider, model marker `none`, timestamped validation attempts with sanitized outputs, accepted suggestions with source offsets, and fallback guidance with unsent supplier drafts. The [authenticated read service](../server/extraction/raw-review.ts) scopes reads to the owner, order and run. It can read historical receipts. Older receipts have no detail row because older executions did not retain those values. Migration verification found the same count and checksum for eight historical receipts before and after.
+
+The authorized [order fixture service](../server/extraction/order-fixture.ts) runs recorded order fixtures against a current authenticated owner order and retains suggestions and attempts through the existing immutable order-scoped records. The raw evidence model is quotation-only. Order fixtures use their recorded source with null quotation references and have no raw quotation link or quotation decision set. Neither path writes order or quotation facts, and no draft is sent. No browser route or live provider was added.
+
+### Test-first persistence results
+
+`node --test --test-name-pattern '^(raw persistence|order persistence boundary):' test/postgres.integration.mjs` returned `tests 3, pass 0, fail 3` (exit 1) before implementation and `tests 3, pass 3, fail 0` (exit 0) afterward on PostgreSQL 16.16.
+
+| Exact test name | Red output | Green |
+| --- | --- | --- |
+| raw persistence: exact private provider input, retry evidence and grounded suggestion are immutable | `TypeError: extractionService.readExtractionRunForSession is not a function` | Passed. Exact input, hash, metadata, retry outcomes, offsets, replay, isolation, immutable rows and denial of an invalid input hash verified. |
+| raw persistence: validation fallback retains missing-field grounds and an unsent draft | `TypeError: extractionService.readExtractionRunForSession is not a function` | Passed. Missing availability guidance and draft persisted. An invalid response's wallet value was masked in the attempt log. |
+| order persistence boundary: authorized workflow retains recorded order suggestions without quotation evidence links | `TypeError: run is not a function` | Passed. Authenticated order execution and replay persisted a suggestion, with owner and revision checks and no quotation evidence link. |
+
+### Persistence database rerun
+
+Apply migrations **001–013** in order for a fresh disposable PostgreSQL 16 database. For a disposable database at 012, apply `psql -X -v ON_ERROR_STOP=1 -f db/migrations/013_raw_extraction_run_evidence.sql` as the database owner using the private migration connection. Migration 013 was applied to the test cluster. Use the [isolated rerun setup](PHASE-8A-1C.md#independent-postgresql-rerun), then build and run `npm run test:db`.
+
+| Acceptance check | Exit | Actual result |
+| --- | ---: | --- |
+| `npm test` | 0 | `tests 114, pass 114, fail 0` |
+| `npm run test:db` | 0 | `tests 142, pass 142, fail 0` |
+| Dependency and origin coverage guards | 0 each | 170 lockfile entries checked and 13 production mutation checks matched. |
+| Typecheck, lint and production build | 0 each | No typecheck or lint diagnostics. Production routes generated. |
+| npm audit | 0 | Zero known vulnerabilities reported. |
+| Git diff checks and staged Gitleaks | 0 each | No whitespace errors or secret findings. |
+
+All 253 baseline tests and the recorded fixture corpus were retained. Evidence came from local Node and PostgreSQL runs, Git and Gitleaks.

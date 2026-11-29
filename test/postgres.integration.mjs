@@ -1300,9 +1300,8 @@ test("flag-and-hold stores exact private spans and immutable owner decisions bef
   await assert.rejects(ready(),/revision changed/i);
 });
 
-async function rawReviewCase({referenceOnly=false,rawText} = {}) {
+async function rawReviewCase({referenceOnly=false,rawText,fixtureId="synthetic-ambiguous-business-amount"} = {}) {
   const fixture = await setupSourcing();
-  const fixtureId = "synthetic-ambiguous-business-amount";
   const raw = referenceOnly ? "" : rawText ?? recordedFixture(fixtureId).source;
   const form = comparableQuote(fixture.id,{"Forwarded quotation":raw});
   const {quoteId} = await recordQuoteForSession(app,token,form);
@@ -1337,6 +1336,82 @@ test("raw evidence: original stored quotation and independently verified UTF-8 h
     return {...result,rows:result.rows.map(row => typeof row.raw_text === "string" ? {...row,raw_text:row.raw_text+" altered"} : row)};
   }};
   await assert.rejects(c.read(token,corrupt),/Raw evidence hash mismatch/);
+});
+
+test("raw persistence: exact private provider input, retry evidence and grounded suggestion are immutable", async () => {
+  const c = await rawReviewCase({fixtureId:"synthetic-one-retry"});
+  const before = await readOrderForSession(app,token,c.fixture.id);
+  const prepared = await c.prepare();
+  const run = await c.process(prepared);
+  const read = (session=token) => extractionService.readExtractionRunForSession(app,session,c.fixture.id,run.id);
+  const evidence = await read();
+  assert.equal(evidence.id,run.id);
+  assert.equal(evidence.details.preparedInput,prepared.text);
+  assert.equal(evidence.preparedInputHash,createHash("sha256").update(evidence.details.preparedInput,"utf8").digest("hex"));
+  assert.equal(evidence.details.provider,"sewrelay-recorded-fixtures");
+  assert.equal(evidence.details.model,"none");
+  assert.equal(evidence.promptHash,prepared.promptHash);
+  assert.equal(evidence.outcome,"suggested");
+  assert.ok(evidence.recordedAt instanceof Date);
+  assert.deepEqual(evidence.details.attemptLog.map(entry => entry.outcome),["invalid_json","accepted"]);
+  for (const [index,entry] of evidence.details.attemptLog.entries()) {
+    assert.equal(entry.number,index+1);
+    assert.equal(typeof entry.output,"string");
+    assert.ok(Number.isFinite(Date.parse(entry.recordedAt)));
+  }
+  const suggestion = evidence.details.suggestion;
+  assert.equal(suggestion.kind,"quotation");
+  assert.equal(suggestion.fields.materials.text,"NGN 10,000");
+  for (const {start,end,text} of Object.values(suggestion.fields)) assert.equal(prepared.text.slice(start,end),text);
+  assert.deepEqual(await c.process(prepared),run);
+  assert.equal(await read(otherToken),null);
+  await assert.rejects(extractionService.readExtractionRunForSession(app,undefined,c.fixture.id,run.id),/unauthorized/);
+  assert.deepEqual(await readOrderForSession(app,token,c.fixture.id),before);
+  for (const [pool,code] of [[app,"42501"],[admin,"55000"]]) {
+    await assert.rejects(pool.query("UPDATE sewrelay.extraction_raw_run_evidence SET prepared_input=prepared_input WHERE run_id=$1",[run.id]),{code});
+    await assert.rejects(pool.query("DELETE FROM sewrelay.extraction_raw_run_evidence WHERE run_id=$1",[run.id]),{code});
+  }
+  await assert.rejects(app.query(`INSERT INTO sewrelay.extraction_raw_run_evidence
+    (owner_id,run_id,prepared_input_hash,prompt_hash,attempt_count,outcome,provider,model,prepared_input,attempt_log,suggestion)
+    SELECT owner_id,run_id,prepared_input_hash,prompt_hash,attempt_count,outcome,provider,model,'tampered',attempt_log,suggestion
+    FROM sewrelay.extraction_raw_run_evidence WHERE run_id=$1`,[run.id]),{code:"23514"});
+});
+
+test("raw persistence: validation fallback retains missing-field grounds and an unsent draft", async () => {
+  const c = await rawReviewCase({fixtureId:"synthetic-missing-availability"});
+  const before = await readOrderForSession(app,token,c.fixture.id);
+  const run = await c.process(await c.prepare());
+  const evidence = await extractionService.readExtractionRunForSession(app,token,c.fixture.id,run.id);
+  assert.equal(evidence.outcome,"manual_fallback");
+  assert.equal(evidence.reason,"missing_field");
+  assert.equal(evidence.details.suggestion,null);
+  assert.deepEqual(evidence.details.guidance,{missing:[{field:"availability",basis:"absent",spans:[]}],
+    draftSupplierMessage:"Hello, could you please confirm availability?"});
+  assert.equal(evidence.details.attemptLog[0].outcome,"missing_field");
+  assert.deepEqual(await readOrderForSession(app,token,c.fixture.id),before);
+  const rejected = await rawReviewCase({fixtureId:"synthetic-unexpected-wallet-field"});
+  const invalid = await rejected.process(await rejected.prepare());
+  const sanitized = await extractionService.readExtractionRunForSession(app,token,rejected.fixture.id,invalid.id);
+  assert.equal(sanitized.details.attemptLog[0].outcome,"schema_invalid");
+  assert.doesNotMatch(sanitized.details.attemptLog[0].output,/0x1{40}/);
+});
+
+test("order persistence boundary: authorized workflow retains recorded order suggestions without quotation evidence links", async () => {
+  const fixture = await setupSourcing();
+  const request = {orderId:fixture.id,expectedRevision:1,fixtureId:"synthetic-pidgin-order"};
+  const before = await readOrderForSession(app,token,fixture.id);
+  const run = extractionService.runOrderExtractionFixtureForSession;
+  const result = await run(app,token,request);
+  assert.equal(result.suggestion.kind,"order");
+  assert.deepEqual(await run(app,token,request),result);
+  const {rows:[saved]} = await admin.query(`SELECT e.quote_id,e.quote_revision,a.suggestion_id FROM sewrelay.extraction_input_evidence e
+    JOIN sewrelay.extraction_validation_runs a ON (a.owner_id,a.evidence_id)=(e.owner_id,e.id) WHERE e.id=$1`,[result.evidenceId]);
+  assert.deepEqual(saved,{quote_id:null,quote_revision:null,suggestion_id:result.id});
+  await assert.rejects(run(app,otherToken,request),/unavailable/i);
+  await assert.rejects(run(app,undefined,request),/unauthorized/);
+  await assert.rejects(run(app,token,{...request,expectedRevision:2}),/revision changed/i);
+  assert.deepEqual(await readOrderForSession(app,token,fixture.id),before);
+  assert.equal((await admin.query("SELECT 1 FROM sewrelay.extraction_raw_inputs WHERE order_id=$1",[fixture.id])).rowCount,0);
 });
 
 test("raw evidence: reference-only quotations use manual fallback", async () => {

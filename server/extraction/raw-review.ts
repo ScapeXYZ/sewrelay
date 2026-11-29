@@ -3,7 +3,8 @@ import type { Pool } from "pg";
 import { requireOwner } from "../foundation.ts";
 import { isOrderId } from "../intake-input.ts";
 import { maskExtractionInput, maskingVersion } from "./masking.ts";
-import { detectsFixtureInjection, fixturePromptHash, recordedFixture, runPreparedQuotationFixture } from "./provider.ts";
+import { detectsFixtureInjection, fixtureModel, fixturePromptHash, fixtureProvider, recordedFixture,
+  runPreparedQuotationFixture, type ValidationAttempt } from "./provider.ts";
 import { extractionTransaction, safeExtractionError } from "./transaction.ts";
 
 type Database = Pick<Pool,"query">;
@@ -216,10 +217,11 @@ export async function processRawQuotationFixtureForSession(pool:Pool, token:unkn
     );
     if (previous) return {...previous,...integrity};
     const {binding,quote,rawText} = review;
+    const attemptLog: ValidationAttempt[] = [];
     const execution = runPreparedQuotationFixture(binding.fixture_id,rawText,text,{
       orderId:request.orderId,orderRevision:binding.order_revision,quoteId:binding.quote_id,
       recipientReference:quote.recipient_reference,sourceReference:request.evidenceId,
-    });
+    },attempt => attemptLog.push(attempt));
     if (execution.preparedInputHash!==integrity.preparedInputHash) throw new Error("Prepared input changed");
     const {result} = execution;
     const reason = result.status==="manual_fallback" ? result.reason : null;
@@ -229,6 +231,38 @@ export async function processRawQuotationFixtureForSession(pool:Pool, token:unkn
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
       [...key,binding.raw_evidence_id,integrity.rawHash,integrity.maskingVersion,result.attempts,result.status,reason],
     );
+    await db.query(
+      `INSERT INTO sewrelay.extraction_raw_run_evidence(owner_id,run_id,prepared_input_hash,prompt_hash,attempt_count,outcome,
+        provider,model,prepared_input,attempt_log,suggestion,guidance) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      [owner.id,saved!.id,integrity.preparedInputHash,integrity.promptHash,result.attempts,result.status,
+       fixtureProvider,fixtureModel,text,JSON.stringify(attemptLog),result.status==="suggested" ? result.suggestion : null,
+       "guidance" in result ? result.guidance : null],
+    );
     return {id:saved!.id,attempts:result.attempts,outcome:result.status,reason,...integrity};
   });
+}
+
+// Private owner review, including receipts for superseded decisions and historical revisions.
+export async function readExtractionRunForSession(db:Database, token:unknown, orderId:string, runId:string) {
+  try {
+    const owner = await requireOwner(db,token);
+    if (!isOrderId(orderId) || !isOrderId(runId)) return null;
+    const {rows:[run]} = await db.query(
+      `SELECT r.id,r.evidence_id AS "evidenceId",r.raw_evidence_id AS "rawEvidenceId",r.raw_hash AS "rawHash",
+        b.order_revision AS "orderRevision",b.quote_id AS "quoteId",b.quote_revision AS "quoteRevision",
+        r.masking_version AS "maskingVersion",r.decision_set_hash AS "decisionSetHash",
+        r.prepared_input_hash AS "preparedInputHash",r.prompt_hash AS "promptHash",r.attempts,r.outcome,r.reason,
+        r.recorded_at AS "recordedAt",CASE WHEN e.run_id IS NOT NULL THEN jsonb_build_object(
+          'preparedInput',e.prepared_input,'provider',e.provider,'model',e.model,'attemptLog',e.attempt_log,
+          'suggestion',e.suggestion,'guidance',e.guidance,'recordedAt',e.recorded_at) END AS details
+       FROM sewrelay.extraction_raw_runs r
+       JOIN sewrelay.extraction_raw_inputs b ON (b.owner_id,b.evidence_id)=(r.owner_id,r.evidence_id)
+       LEFT JOIN sewrelay.extraction_raw_run_evidence e ON (e.owner_id,e.run_id)=(r.owner_id,r.id)
+       WHERE (r.owner_id,b.order_id,r.id)=($1,$2,$3)`,[owner.id,orderId,runId],
+    );
+    if (run?.details && hash(run.details.preparedInput)!==run.preparedInputHash) throw new Error("Prepared input changed");
+    return run ?? null;
+  } catch (error) {
+    throw safeExtractionError(error);
+  }
 }
