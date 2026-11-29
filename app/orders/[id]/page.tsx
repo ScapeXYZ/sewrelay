@@ -28,7 +28,7 @@ function OrderTerms({ order }: { order: Omit<OrderDetail, "state" | "state_versi
 function QuoteTerms({ quote }: { quote: QuoteDetail }) {
   return <>
     <dl className="details">
-      <div><dt>Recipient reference</dt><dd>{quote.recipient_reference}</dd></div>
+      <div><dt>Recipient reference</dt><dd>{quote.recipient_reference} · Wallet control not verified</dd></div>
       <div><dt>Order revision</dt><dd>{quote.order_revision}</dd></div>
       <div><dt>Materials</dt><dd>{displayAmount(quote.materials, quote.decimals)} {quote.currency}</dd></div>
       <div><dt>Labor</dt><dd>{displayAmount(quote.labor, quote.decimals)} {quote.currency}</dd></div>

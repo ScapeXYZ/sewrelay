@@ -13,6 +13,8 @@
 
 ## States
 
+The current owner interface presents the internal review as **Sourcing confirmation** with “This does not move money.” The stored workflow state is `awaiting_approval`. Every displayed recipient carries “Wallet control not verified.” Financial approval and settlement below remain proposed.
+
 `Intake → Sourcing → Proposed plan → Awaiting approval → Settlement pending → Settlement confirmed → Supplier acceptance`
 
 | State | Exit condition |

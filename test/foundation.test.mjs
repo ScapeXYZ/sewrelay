@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { verifyOriginCoverage } from "../scripts/origin-coverage.mjs";
 import { atomicAmount, displayAmount, readOrderForm, readQuoteForm } from "../server/intake-input.ts";
 import { orderForm, quoteForm } from "./intake-fixtures.mjs";
@@ -6,6 +7,14 @@ import { test } from "node:test";
 import { hashPassword, verifyPassword } from "../server/credentials.ts";
 import { financialExecutionEnabled } from "../server/foundation.ts";
 import { verifyDependencies } from "../scripts/dependency-guard.mjs";
+
+test("sourcing screens use confirmation terminology and disclose unverified wallet control", () => {
+  const source = readFileSync("app/orders/[id]/sourcing/page.tsx","utf8");
+  assert.doesNotMatch(source,/Record non-financial approval|Current sourcing approval|Approve payment|Pay now/i);
+  assert.match(source,/>Sourcing confirmation</);
+  assert.match(source,/This does not move money\./);
+  assert.match(source,/Wallet control not verified/);
+});
 
 test("synthetic owner password salts vary and scrypt verifies only the exact password", async () => {
   const fixture = "synthetic-password-fixture";

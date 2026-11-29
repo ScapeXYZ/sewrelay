@@ -10,6 +10,8 @@ import { confirmIntakeForSession, createOrderForSession, readOrderForSession, re
 import { contextForm, orderForm, quoteForm } from "./intake-fixtures.mjs";
 import { mutateSourcingForSession, readSourcingForSession } from "../server/sourcing.ts";
 import { saveRecipientForSession } from "../server/recipients.ts";
+import { buildSourcingReview } from "../server/sourcing-review.ts";
+import { paymentAuthorizationBoundary } from "../server/authorization-boundary.ts";
 
 const adminUrl = process.env.SEWRELAY_TEST_ADMIN_URL;
 const appUrl = process.env.SEWRELAY_TEST_APP_URL;
@@ -671,15 +673,48 @@ test("synthetic approval rejects a changed review and only one approval is datab
   assert.equal(new Set(rows.map(row => row.nonce)).size,2);
 });
 
+test("PostgreSQL requires an immutable sourcing confirmation approval type", async () => {
+  const { record, id } = await approvedCandidate();
+  const { proposal, review } = record;
+  const { recipient } = record.comparison[0];
+  const insert = "INSERT INTO sewrelay.sourcing_approvals(owner_id,order_id,proposal_id,nonce,request_key,canonical,digest,expires_at,recipient_id,recipient_revision";
+  const values = "VALUES($1,$2,$3,$3,$4,$5,$6,$7,$8,$9";
+  const params = [owners[0],id,proposal.id,randomUUID(),review.canonical,review.digest,new Date(review.expiresAt),
+    recipient.supplier_id,recipient.revision];
+  await assert.rejects(app.query(insert + ") " + values + ")",params),{code:"23502"});
+  await assert.rejects(app.query(insert + ",approval_type) " + values + ",$10)",[...params,"payment_approval"]),{code:"23514"});
+  await mutateSourcingForSession(app,token,sourcingForm(record,"approve",approveFields(record)));
+  const { rows: [saved] } = await app.query("SELECT approval_type FROM sewrelay.sourcing_approvals WHERE owner_id=$1 AND order_id=$2",
+    [owners[0],id]);
+  assert.equal(saved.approval_type,"sourcing_confirmation");
+  assert.equal(paymentAuthorizationBoundary(saved).reason,"sourcing_confirmation_cannot_authorize_payment");
+  for (const [pool,code] of [[app,"42501"],[admin,"55000"]]) {
+    await assert.rejects(pool.query("UPDATE sewrelay.sourcing_approvals SET approval_type='payment_approval' WHERE owner_id=$1 AND order_id=$2",
+      [owners[0],id]),{code});
+  }
+});
+
+test("changing the displayed policy evaluation changes the sourcing confirmation digest", async () => {
+  const { record } = await approvedCandidate();
+  const { quote, recipient, result } = record.comparison[0];
+  const changed = { ...result, decision: { ...result.decision, metrics: { ...result.decision.metrics, profit:"60000001" } } };
+  const review = buildSourcingReview(owners[0],record.order,quote,record.policy,recipient,record.proposal.id,changed);
+  assert.notEqual(review.digest,record.review.digest);
+  assert.notEqual(review.fields["Policy evaluation hash"],record.review.fields["Policy evaluation hash"]);
+  const fields = JSON.parse(review.canonical)[1];
+  assert.equal(JSON.parse(fields["Policy evaluation"]).metrics.profit,"60000001");
+  assert.equal(createHash("sha256").update(fields["Policy evaluation"],"utf8").digest("hex"),fields["Policy evaluation hash"]);
+});
+
 test("synthetic expired sourcing approval is retained and never database-current", async () => {
   const { record, id } = await approvedCandidate();
   const { proposal, review } = record;
   const { recipient } = record.comparison[0];
   const canonical = JSON.parse(review.canonical);
-  canonical[1]["Approval expires"] = "2021-01-01T00:00:00.000Z";
+  canonical[1]["Confirmation expires"] = "2021-01-01T00:00:00.000Z";
   const serialized = JSON.stringify(canonical);
   const digest = createHash("sha256").update(serialized,"utf8").digest("hex");
-  await admin.query("INSERT INTO sewrelay.sourcing_approvals(owner_id,order_id,proposal_id,nonce,request_key,canonical,digest,recorded_at,expires_at,recipient_id,recipient_revision) VALUES($1,$2,$3,$3,$4,$5,$6,'2020-01-01T00:00:00Z','2021-01-01T00:00:00Z',$7,$8)",
+  await admin.query("INSERT INTO sewrelay.sourcing_approvals(owner_id,order_id,proposal_id,nonce,request_key,canonical,digest,recorded_at,expires_at,recipient_id,recipient_revision,approval_type) VALUES($1,$2,$3,$3,$4,$5,$6,'2020-01-01T00:00:00Z','2021-01-01T00:00:00Z',$7,$8,'sourcing_confirmation')",
     [owners[0],id,proposal.id,randomUUID(),serialized,digest,recipient.supplier_id,recipient.revision]);
   assert.equal((await readSourcingForSession(app,token,id)).approvals[0].current,false);
   assert.equal((await app.query("SELECT 1 FROM sewrelay.current_sourcing_approvals WHERE owner_id=$1 AND order_id=$2",[owners[0],id])).rowCount,0);
@@ -998,8 +1033,11 @@ test("production HTTP rejects cross-origin mutations and isolates revision pages
     });
     const reviewPage = await fetch(origin + sourcing,{headers:{cookie}});
     const htmlWithoutStreamScripts = (await reviewPage.text()).replace(/<script\b[^>]*>[\s\S]*?<\/script>|<!--[\s\S]*?-->/g,"");
-    const reviewHtml = htmlWithoutStreamScripts.match(/<section aria-label="Exact approval review">([\s\S]*?)<\/section>/)?.[1];
+    const reviewHtml = htmlWithoutStreamScripts.match(/<section aria-label="Exact sourcing confirmation review">([\s\S]*?)<\/section>/)?.[1];
     assert.ok(reviewHtml);
+    assert.ok(reviewHtml.includes("Wallet control not verified"));
+    assert.ok(htmlWithoutStreamScripts.includes("This does not move money."));
+    assert.doesNotMatch(htmlWithoutStreamScripts,/Record non-financial approval|Current sourcing approval|Approve payment|Pay now/i);
     const decode = value => value.replace(/&quot;/g,'"').replace(/&#x27;/g,"'").replace(/&amp;/g,"&");
     // React may stream individual list children into hidden segments referenced by the review's placeholders.
     const streamedTerms = [...reviewHtml.matchAll(/<template id="P:([0-9a-f]+)"><\/template>/g)].map(([,segment]) =>
@@ -1010,7 +1048,7 @@ test("production HTTP rejects cross-origin mutations and isolates revision pages
       .map(([label,value]) => [label,String(value ?? "None")])));
     assert.ok(reviewHtml.includes(sourcingRecord.review.digest));
     const approvePlan = await formAt(sourcing,sourcingForm(sourcingRecord,"approve",approveFields(sourcingRecord)),
-      "Record non-financial approval",cookie);
+      "Record sourcing confirmation",cookie);
     await checkMutation("sourcingAction:approve",sourcing,approvePlan,cookie,async () => {
       sourcingRecord = await fixture.read();
       assert.equal(sourcingRecord.approvals.length,1);

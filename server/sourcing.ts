@@ -6,6 +6,7 @@ import { integer, ValidationError } from "../src/validation.ts";
 import { compareQuote, financialReview, readPolicyTerms, type SavedPolicy } from "./sourcing-policy.ts";
 import { lockRecipient, recipientHistory, type RecipientRevision } from "./recipients.ts";
 import { buildSourcingReview } from "./sourcing-review.ts";
+import { paymentAuthorizationBoundary, sourcingConfirmationType, validateSourcingDigest } from "./authorization-boundary.ts";
 
 type Db = Pick<Pool, "query">;
 type Proposal = { id: string; order_revision: number; policy_version: number; quote_id: string; quote_revision: number; state_version: number };
@@ -63,7 +64,8 @@ export async function readSourcingForSession(db: Db, token: unknown, id: string)
   const review = order.state === "awaiting_approval" && proposal && proposal.policy_version === policy?.version && policy && selected?.recipient ?
     buildSourcingReview(owner.id,order,selected.quote,policy,selected.recipient,proposal.id,selected.result) : null;
   return {
-    order, policy, proposal, approvals, financial: financialReview(null), recipients, comparison, review,
+    order, policy, proposal, approvals, financial: financialReview(null), paymentAuthorization: paymentAuthorizationBoundary(null),
+    recipients, comparison, review,
   };
 }
 
@@ -210,13 +212,15 @@ async function apply(db: PoolClient, scope: Scope, record: NonNullable<Awaited<R
 
   if (!policy) throw new ValidationError("Policy","current version required");
   const review = buildSourcingReview(scope[0],order,quote,policy,recipient,proposalId,result);
-  if (!review || review.digest !== raw(form,"Reviewed digest")) reject("Review changed. Reload and confirm the current approval terms.");
+  if (!review || !validateSourcingDigest(review.canonical,raw(form,"Reviewed digest"))) {
+    reject("Review changed. Reload and review the current sourcing confirmation terms.");
+  }
   if (repeated) {
     const replay = await db.query("SELECT proposal_id FROM sewrelay.current_sourcing_approvals WHERE owner_id=$1 AND order_id=$2 AND proposal_id=$3",
       [...scope,proposalId]);
-    if (repeated.digest !== review.digest || !replay.rowCount) reject("The previous approval is no longer current.");
+    if (repeated.digest !== review.digest || !replay.rowCount) reject("The previous sourcing confirmation is no longer current.");
     return;
   }
-  await db.query("INSERT INTO sewrelay.sourcing_approvals(owner_id,order_id,proposal_id,nonce,request_key,canonical,digest,expires_at,recipient_id,recipient_revision) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
-    [...scope,proposalId,proposalId,request.key,review.canonical,review.digest,new Date(review.expiresAt),recipient.supplier_id,recipient.revision]);
+  await db.query("INSERT INTO sewrelay.sourcing_approvals(owner_id,order_id,proposal_id,nonce,request_key,canonical,digest,expires_at,recipient_id,recipient_revision,approval_type) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+    [...scope,proposalId,proposalId,request.key,review.canonical,review.digest,new Date(review.expiresAt),recipient.supplier_id,recipient.revision,sourcingConfirmationType]);
 }

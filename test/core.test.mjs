@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { paymentAuthorizationBoundary, sha256, sourcingConfirmationType, sourcingDigestDomain,
+  validatePaymentDigest, validateSourcingDigest } from "../server/authorization-boundary.ts";
 import { buildApprovalDigest as digest, buildRevisionApprovalDigest, convertAtomic, evaluateSpending, parseOrder, parseSupplierQuote, ValidationError } from "../dist/index.js";
 
 // All names, amounts, dates, recipients and references in these fixtures are synthetic.
@@ -82,6 +84,34 @@ const config = {
   ],
 };
 const buildApprovalDigest = (input, configuration = config) => digest(input, configuration);
+
+const syntheticPayment = { ...approval, supplierQuoteRevision: 1 };
+const syntheticSourcing = JSON.stringify([sourcingDigestDomain,{ orderId:order.id, quoteId:quote.id }]);
+
+test("synthetic sourcing confirmation digest fails payment v3 validation", () => {
+  const sourcingDigest = sha256(syntheticSourcing);
+  const payment = buildRevisionApprovalDigest(syntheticPayment,config);
+  assert.equal(validateSourcingDigest(syntheticSourcing,sourcingDigest),true);
+  assert.equal(validatePaymentDigest(syntheticPayment,config,payment.digest),true);
+  assert.equal(validatePaymentDigest(syntheticPayment,config,sourcingDigest),false);
+});
+
+test("synthetic payment v3 digest fails sourcing confirmation validation", () => {
+  const payment = buildRevisionApprovalDigest(syntheticPayment,config);
+  assert.equal(validatePaymentDigest(syntheticPayment,config,payment.digest),true);
+  assert.equal(validateSourcingDigest(syntheticSourcing,payment.digest),false);
+  assert.equal(validateSourcingDigest(payment.canonical,payment.digest),false);
+  const historical = JSON.stringify(["sewrelay:non-financial-sourcing-approval:v2",{synthetic:true}]);
+  assert.equal(validateSourcingDigest(historical,sha256(historical)),true);
+});
+
+test("payment boundary rejects a sourcing confirmation independently of the global lock", () => {
+  const record = { approval_type:sourcingConfirmationType, digest:sha256(syntheticSourcing) };
+  assert.deepEqual(paymentAuthorizationBoundary(record),
+    { authorized:false, reason:"sourcing_confirmation_cannot_authorize_payment" });
+  assert.deepEqual(paymentAuthorizationBoundary({ approval_type:"payment_approval" }),
+    { authorized:false, reason:"verified_payment_authorization_unavailable" });
+});
 
 test("synthetic v3 approval digest binds both revisions without reinterpreting v2", () => {
   const revision = { ...approval, supplierQuoteRevision: 1 };

@@ -66,9 +66,9 @@ const notices: Record<string,string> = {
   recipient: "Recipient revision saved.",
   "save-policy": "Policy saved. Review the quotation results before proposing a plan.",
   propose: "Sourcing proposal saved. Review the selected terms before confirming.",
-  confirm: "Sourcing plan confirmed. The non-financial approval can now be recorded.",
-  approve: "Non-financial sourcing approval recorded.",
-  reopen: "The order is back in Sourcing. Earlier approvals are retained as history.",
+  confirm: "Sourcing plan reviewed. You can now record the sourcing confirmation.",
+  approve: "Sourcing confirmation recorded. This does not move money.",
+  reopen: "The order is back in Sourcing. Earlier sourcing confirmations remain in history.",
 };
 
 export default async function SourcingPage({ params, searchParams }: {
@@ -77,7 +77,7 @@ export default async function SourcingPage({ params, searchParams }: {
   const token = await ownerSession();
   const data = await readSourcingForSession(database(),token,(await params).id);
   if (!data) notFound();
-  const { order, policy, proposal, comparison, approvals, financial, recipients, review } = data;
+  const { order, policy, proposal, comparison, approvals, financial, paymentAuthorization, recipients, review } = data;
   const suppliers = [...new Map(comparison.filter(item => !item.historical).map(item => [item.quote.supplier_id,item])).values()];
   const selected = proposal && comparison.find(item => item.quote.id === proposal.quote_id && item.quote.revision === proposal.quote_revision);
   const active = policy?.order_revision === order.revision ? policy : null;
@@ -99,7 +99,7 @@ export default async function SourcingPage({ params, searchParams }: {
       {suppliers.length === 0 && <p>Record a supplier quotation before adding a recipient.</p>}
       {suppliers.map(({quote,recipient}) => <details key={quote.supplier_id}>
         <summary>{quote.supplier_reference} · {recipient ? `Revision ${recipient.revision} · ${recipient.active ? "Active" : "Inactive"}` : "Recipient required"}</summary>
-        {recipient && <p><code>{recipient.address}</code> · {recipientChain.name} ({recipient.chain_id})</p>}
+        {recipient && <p><code>{recipient.address}</code> · {recipientChain.name} ({recipient.chain_id}) · Wallet control not verified</p>}
         <MutationForm action={saveRecipientAction} button="Save recipient revision">
           <ContextFields {...formContext()} />
           <input type="hidden" name="Supplier ID" value={quote.supplier_id} />
@@ -114,7 +114,7 @@ export default async function SourcingPage({ params, searchParams }: {
         </MutationForm>
         {recipient && <details><summary>Recipient revision history</summary><ul>{recipients.filter(item => item.supplier_id === quote.supplier_id).map(item =>
           <li key={item.revision}>Revision {item.revision} · {item.active ? "Active" : "Inactive"} · {utc(item.recorded_at)}<br />
-            <code>{item.address}</code><br />{item.control_note}</li>)}</ul></details>}
+            <code>{item.address}</code> · Wallet control not verified<br />{item.control_note}</li>)}</ul></details>}
       </details>)}
     </section>
     <section className="panel form-panel" aria-label="Policy configuration">
@@ -125,7 +125,7 @@ export default async function SourcingPage({ params, searchParams }: {
         <input type="hidden" name="Policy version" value={policy?.version ?? 0} />
         <div className="form-grid">
           <label>Minimum margin (basis points)<input required name="Minimum margin" inputMode="numeric" defaultValue={active?.terms.minimumMarginBps} /></label>
-          <label>Approved recipient reference<input required name="Approved recipient" defaultValue={active?.terms.approvedRecipient} /></label>
+          <label>Approved recipient reference <small>Wallet control not verified</small><input required name="Approved recipient" defaultValue={active?.terms.approvedRecipient} /></label>
           {[
             ["Maximum expenditure",active?.terms.maximumExpenditure],["Spending cap",active?.terms.approvedSpendingCap],
             ["Maximum fee",active?.terms.maximumFee],["Estimated fees",active?.terms.fees],
@@ -177,20 +177,22 @@ export default async function SourcingPage({ params, searchParams }: {
           </SourcingForm>}
         </li>)}</ul>}
     </section>
-    <section className="panel form-panel" aria-label="Proposal and approval">
-      <h2>Proposal and approval</h2>
+    <section className="panel form-panel" aria-label="Sourcing confirmation">
+      <h2>Sourcing confirmation</h2>
+      <p>This does not move money.</p>
       {proposal && selected ? <>
         <p>Selected {selected.quote.reference}, quotation revision {proposal.quote_revision}, order revision {proposal.order_revision}, policy version {proposal.policy_version}.</p>
         <PolicyResult decision={selected.result.decision} />
         {order.state === "proposed_plan" && selected.result.eligible && <SourcingForm context={formContext()} command="confirm" button="Confirm sourcing plan"
           save="I confirm this supplier and these sourcing terms."><input type="hidden" name="Proposal ID" value={proposal.id} /></SourcingForm>}
         {order.state === "awaiting_approval" && review && !approvals.some(item => item.proposal_id === proposal.id) &&
-          <section aria-label="Exact approval review">
-            <h3>Review the exact approval terms</h3>
+          <section aria-label="Exact sourcing confirmation review">
+            <h3>Review the exact sourcing confirmation terms</h3>
+            <p>Wallet control not verified</p>
             <p>Review digest <code>{review.digest}</code></p>
             <dl className="details">{Object.entries(review.fields).map(([label,value]) =>
               <div key={label}><dt>{label}</dt><dd>{value ?? "None"}</dd></div>)}</dl>
-            <SourcingForm context={formContext()} command="approve" button="Record non-financial approval"
+            <SourcingForm context={formContext()} command="approve" button="Record sourcing confirmation"
               save="I confirm these exact terms for internal sourcing review.">
               <input type="hidden" name="Proposal ID" value={proposal.id} />
               <input type="hidden" name="Reviewed digest" value={review.digest} />
@@ -198,15 +200,15 @@ export default async function SourcingPage({ params, searchParams }: {
           </section>}
       </> : <p>Select an eligible quotation to start a sourcing proposal.</p>}
       {proposal && <SourcingForm context={formContext()} command="reopen" button="Return to Sourcing"
-        save="I understand this supersedes the current proposal and any approval." />}
-      <h3>Non-financial approval history</h3>
-      {approvals.length === 0 ? <p>No sourcing approvals recorded.</p> : <ul className="quote-list">{approvals.map(item => <li key={item.proposal_id}>
-        <strong>{item.current ? "Current sourcing approval" : "Superseded or expired approval"}</strong>
+        save="I understand this supersedes the current proposal and any sourcing confirmation." />}
+      <h3>Sourcing confirmation history</h3>
+      {approvals.length === 0 ? <p>No sourcing confirmations recorded.</p> : <ul className="quote-list">{approvals.map(item => <li key={item.proposal_id}>
+        <strong>{item.current ? "Current sourcing confirmation" : "Superseded or expired sourcing confirmation"}</strong>
         <p>Recorded {utc(item.recorded_at)} · Valid until {utc(item.expires_at)}</p>
         <dl className="details"><div><dt>Digest</dt><dd><code>{item.digest}</code></dd></div><div><dt>Nonce</dt><dd>{item.nonce}</dd></div></dl>
-        <details><summary>Canonical approval details</summary><pre>{item.canonical}</pre></details>
+        <details><summary>Canonical sourcing confirmation details</summary><p>Wallet control not verified</p><pre>{item.canonical}</pre></details>
       </li>)}</ul>}
-      <h3>Settlement authorization blocked</h3>
+      {!paymentAuthorization.authorized && <h3>Settlement authorization blocked</h3>}
       {financial.status === "blocked" && <ul>{financial.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>}
     </section>
   </Workspace>;

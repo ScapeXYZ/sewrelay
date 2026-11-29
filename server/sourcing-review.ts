@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256, sourcingDigestDomain } from "./authorization-boundary.ts";
 import type { OrderDetail, QuoteDetail } from "./intake.ts";
 import type { RecipientRevision } from "./recipients.ts";
 import type { compareQuote, SavedPolicy } from "./sourcing-policy.ts";
@@ -7,10 +7,14 @@ export function buildSourcingReview(owner: string, order: OrderDetail, quote: Qu
   recipient: RecipientRevision, proposalId: string, result: ReturnType<typeof compareQuote>) {
   const metrics = result.decision?.metrics;
   if (!result.eligible || !metrics) return null;
+  const evaluation = JSON.stringify(result.decision, (_key, value) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([left],[right]) => left < right ? -1 : left > right ? 1 : 0))
+      : value);
   const conversion = result.estimatedConversion ? policy.terms.conversion : null;
   const expiresAt = Math.min(quote.expires_at.getTime(),quote.delivery_deadline.getTime(),conversion?.expiresAt ?? Infinity);
   const fields = {
-    "Owner ID": owner, "Order ID": order.id, "Order reference": order.reference, "Order revision": order.revision,
+    "Approver ID": owner, "Order ID": order.id, "Order reference": order.reference, "Order revision": order.revision,
     "Proposal ID": proposalId, "Quote ID": quote.id, "Quote reference": quote.reference, "Quote revision": quote.revision,
     "Supplier reference": quote.supplier_reference, "Recipient ID": recipient.supplier_id, "Recipient revision": recipient.revision,
     "Recipient reference": quote.recipient_reference, "Wallet address": recipient.address, "Chain ID": recipient.chain_id,
@@ -25,9 +29,10 @@ export function buildSourcingReview(owner: string, order: OrderDetail, quote: Qu
     "Maximum expenditure (atomic)": metrics.maximumExpenditure, "Spending cap (atomic)": metrics.approvedSpendingCap,
     "Expenditure (atomic)": metrics.expenditure, "Profit (atomic)": metrics.profit, "Margin (basis points)": metrics.marginBps,
     "Conversion estimate": conversion ? JSON.stringify(conversion) : null,
-    "Approval expires": new Date(expiresAt).toISOString(), "Nonce": proposalId,
+    "Policy evaluation": evaluation, "Policy evaluation hash": sha256(evaluation),
+    "Confirmation expires": new Date(expiresAt).toISOString(), "Nonce": proposalId,
     "Execution constraint": "financial_execution_disabled",
   };
-  const canonical = JSON.stringify(["sewrelay:non-financial-sourcing-approval:v2",fields]);
-  return { fields, canonical, expiresAt, digest: createHash("sha256").update(canonical,"utf8").digest("hex") };
+  const canonical = JSON.stringify([sourcingDigestDomain,fields]);
+  return { fields, canonical, expiresAt, digest: sha256(canonical) };
 }

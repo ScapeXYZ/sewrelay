@@ -111,6 +111,7 @@ export function QuoteForm({ values = {}, edit, ...props }: Context & {
     <p className="hint">Enter terms manually. Use UTC for all dates and times. Pasted text is stored as private source evidence.</p>
     <div className="form-grid"><Field name="Supplier reference" values={values} /><Field name="Quotation identifier" values={values} readOnly={!!edit} /></div>
     <Field name="Recipient reference" values={values} />
+    <p className="hint">Wallet control not verified</p>
     <CurrencyFields values={values} />
     <div className="form-grid"><Field name="Materials" max={334} values={values} /><Field name="Labor" max={334} values={values} /></div>
     <div className="form-grid">

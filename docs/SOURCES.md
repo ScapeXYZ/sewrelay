@@ -92,6 +92,14 @@ The review date records when each URL was checked. A reviewed landing page suppo
 | https://nextjs.org/docs/app/guides/authentication | 2026-11-28 | Next.js 16.4.6 | The server checks the authenticated session for scoped reads and mutations. |
 | https://www.postgresql.org/docs/16/tutorial-transactions.html | 2026-11-28 | PostgreSQL 16 | Workflow writes and their event commit together or roll back together. Local integration tests exercise this on PostgreSQL 16.16. |
 
+## Design system references
+
+| URL | Review date (UTC) | Version | Supported claim and limitation |
+| --- | --- | --- | --- |
+| https://nextjs.org/docs/app/getting-started/css | 2026-11-29 | Next.js 16.4.6 | CSS Modules provide locally scoped styles in App Router. The approved design is a specification. |
+| https://nextjs.org/docs/app/getting-started/fonts | 2026-11-29 | Next.js 16.4.6 | The framework supports self-hosted fonts. Font selection and rollout belong to the UI foundation increment. |
+| https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html | 2026-11-29 | WCAG 2.2 | Success criterion 1.4.3 specifies text contrast requirements. The design document records a target and makes no compliance claim. |
+
 ## Fetch history
 
 - The first Loops fetch timed out during scaffold initialization on 2026-11-27. A later review that day retrieved the page. The fetch failures for Agent Vault, Celo x402 and buy remain recorded above.

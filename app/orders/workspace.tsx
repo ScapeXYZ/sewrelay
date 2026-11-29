@@ -13,6 +13,7 @@ export async function ownerSession() {
 }
 
 export function stateLabel(state: string) {
+  if (state === "awaiting_approval") return "Awaiting sourcing confirmation";
   const words = state.replaceAll("_", " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
