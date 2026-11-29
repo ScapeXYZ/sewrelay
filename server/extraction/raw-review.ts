@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import { requireOwner } from "../foundation.ts";
 import { isOrderId } from "../intake-input.ts";
+import type { GroundingRecord } from "./grounding.ts";
 import { maskExtractionInput, maskingVersion } from "./masking.ts";
 import { detectsFixtureInjection, fixtureModel, fixturePromptHash, fixtureProvider, recordedFixture,
   runPreparedQuotationFixture, type ValidationAttempt } from "./provider.ts";
@@ -12,6 +13,7 @@ type Choice = "keep_business" | "mask_private";
 type InputBinding = {rawHash:string; decisionSetHash:string; preparedInputHash:string; maskingVersion:string; promptHash:string};
 const confirmation = "I confirm this value will be sent to an external AI model.";
 const hash = (value:string) => createHash("sha256").update(value,"utf8").digest("hex");
+const hashDecisionSet = (effective:unknown[]) => hash(JSON.stringify(["sewrelay-effective-decisions/v1",effective]));
 
 async function lockOrder(db:Database, ownerId:string, orderId:string) {
   if (!isOrderId(orderId)) throw new Error("Review unavailable");
@@ -182,7 +184,7 @@ function prepare(review:NonNullable<Awaited<ReturnType<typeof load>>>):
     if (span.decision?.choice==="keep_business") text = text.slice(0,span.start)+span.value+text.slice(span.end);
   }
   const effective = review.decisions.map(d => [d.start,d.end,d.spanHash,d.choice,d.id,d.externalAiConfirmation]);
-  const decisionSetHash = hash(JSON.stringify(["sewrelay-effective-decisions/v1",effective]));
+  const decisionSetHash = hashDecisionSet(effective);
   return {status:"ready" as const,text,decisionSetHash,preparedInputHash:hash(text),rawHash:review.binding.raw_hash,
     maskingVersion:review.binding.masking_version,promptHash:fixturePromptHash};
 }
@@ -218,10 +220,11 @@ export async function processRawQuotationFixtureForSession(pool:Pool, token:unkn
     if (previous) return {...previous,...integrity};
     const {binding,quote,rawText} = review;
     const attemptLog: ValidationAttempt[] = [];
+    const grounding = new Map<number,GroundingRecord[]>();
     const execution = runPreparedQuotationFixture(binding.fixture_id,rawText,text,{
       orderId:request.orderId,orderRevision:binding.order_revision,quoteId:binding.quote_id,
       recipientReference:quote.recipient_reference,sourceReference:request.evidenceId,
-    },attempt => attemptLog.push(attempt));
+    },attempt => attemptLog.push(attempt),(number,rows) => grounding.set(number,rows));
     if (execution.preparedInputHash!==integrity.preparedInputHash) throw new Error("Prepared input changed");
     const {result} = execution;
     const reason = result.status==="manual_fallback" ? result.reason : null;
@@ -238,6 +241,21 @@ export async function processRawQuotationFixtureForSession(pool:Pool, token:unkn
        fixtureProvider,fixtureModel,text,JSON.stringify(attemptLog),result.status==="suggested" ? result.suggestion : null,
        "guidance" in result ? result.guidance : null],
     );
+    for (const attempt of attemptLog) {
+      await db.query(
+        `INSERT INTO sewrelay.extraction_raw_attempts(owner_id,run_id,evidence_id,prompt_hash,attempt_count,provider,model,
+          attempt_number,outcome,error_code,sanitized_output,recorded_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [owner.id,saved!.id,request.evidenceId,integrity.promptHash,result.attempts,fixtureProvider,fixtureModel,
+         attempt.number,attempt.outcome,attempt.outcome==="accepted" ? null : attempt.outcome,attempt.output,attempt.recordedAt],
+      );
+      for (const claim of grounding.get(attempt.number) ?? []) {
+        await db.query(
+          `INSERT INTO sewrelay.extraction_raw_grounding(owner_id,run_id,attempt_number,field,outcome,span_start,span_end,source_text)
+           VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
+          [owner.id,saved!.id,attempt.number,claim.field,claim.outcome,claim.start,claim.end,claim.sourceText],
+        );
+      }
+    }
     return {id:saved!.id,attempts:result.attempts,outcome:result.status,reason,...integrity};
   });
 }
@@ -252,16 +270,49 @@ export async function readExtractionRunForSession(db:Database, token:unknown, or
         b.order_revision AS "orderRevision",b.quote_id AS "quoteId",b.quote_revision AS "quoteRevision",
         r.masking_version AS "maskingVersion",r.decision_set_hash AS "decisionSetHash",
         r.prepared_input_hash AS "preparedInputHash",r.prompt_hash AS "promptHash",r.attempts,r.outcome,r.reason,
+        (o.revision=b.order_revision AND q.revision=b.quote_revision AND q.order_revision=b.order_revision
+          AND q.evidence_id=r.raw_evidence_id) AS "currentRevisions",
+        decisions.effective AS "effectiveDecisions",
         r.recorded_at AS "recordedAt",CASE WHEN e.run_id IS NOT NULL THEN jsonb_build_object(
           'preparedInput',e.prepared_input,'provider',e.provider,'model',e.model,'attemptLog',e.attempt_log,
-          'suggestion',e.suggestion,'guidance',e.guidance,'recordedAt',e.recorded_at) END AS details
+          'suggestion',e.suggestion,'guidance',e.guidance,'recordedAt',e.recorded_at,
+          'attemptRecords',attempts.records) END AS details
        FROM sewrelay.extraction_raw_runs r
        JOIN sewrelay.extraction_raw_inputs b ON (b.owner_id,b.evidence_id)=(r.owner_id,r.evidence_id)
+       JOIN sewrelay.orders o ON (o.owner_id,o.id)=(b.owner_id,b.order_id)
+       LEFT JOIN LATERAL (
+         SELECT revision,order_revision,evidence_id FROM sewrelay.quote_revisions
+          WHERE (owner_id,order_id,id)=(b.owner_id,b.order_id,b.quote_id) ORDER BY revision DESC LIMIT 1
+       ) q ON true
+       CROSS JOIN LATERAL (
+         SELECT coalesce(jsonb_agg(jsonb_build_array(d.span_start,d.span_end,d.span_hash,d.choice,d.id,d.external_ai_confirmation)
+           ORDER BY d.span_start,d.span_end),'[]'::jsonb) AS effective
+           FROM sewrelay.extraction_raw_decisions d WHERE (d.owner_id,d.evidence_id)=(r.owner_id,r.evidence_id)
+             AND NOT EXISTS (SELECT 1 FROM sewrelay.extraction_raw_decisions newer WHERE newer.superseded_decision_id=d.id)
+       ) decisions
        LEFT JOIN sewrelay.extraction_raw_run_evidence e ON (e.owner_id,e.run_id)=(r.owner_id,r.id)
+       CROSS JOIN LATERAL (
+         SELECT coalesce(jsonb_agg(jsonb_build_object('runId',a.run_id,'evidenceId',a.evidence_id,'promptHash',a.prompt_hash,
+           'provider',a.provider,'model',a.model,'number',a.attempt_number,'outcome',a.outcome,'errorCode',a.error_code,
+           'sanitizedOutput',a.sanitized_output,'recordedAt',a.recorded_at,'grounding',claims.records)
+           ORDER BY a.attempt_number),'[]'::jsonb) AS records
+         FROM sewrelay.extraction_raw_attempts a
+         CROSS JOIN LATERAL (
+           SELECT coalesce(jsonb_agg(jsonb_build_object('field',g.field,'outcome',g.outcome,'start',g.span_start,
+             'end',g.span_end,'sourceText',g.source_text) ORDER BY g.field),'[]'::jsonb) AS records
+           FROM sewrelay.extraction_raw_grounding g
+           WHERE (g.owner_id,g.run_id,g.attempt_number)=(a.owner_id,a.run_id,a.attempt_number)
+         ) claims
+         WHERE (a.owner_id,a.run_id)=(r.owner_id,r.id)
+       ) attempts
        WHERE (r.owner_id,b.order_id,r.id)=($1,$2,$3)`,[owner.id,orderId,runId],
     );
-    if (run?.details && hash(run.details.preparedInput)!==run.preparedInputHash) throw new Error("Prepared input changed");
-    return run ?? null;
+    if (!run) return null;
+    const {currentRevisions,effectiveDecisions,...record} = run;
+    if (record.details && hash(record.details.preparedInput)!==record.preparedInputHash) throw new Error("Prepared input changed");
+    const current = currentRevisions && hashDecisionSet(effectiveDecisions)===record.decisionSetHash &&
+      record.maskingVersion===maskingVersion && record.promptHash===fixturePromptHash;
+    return {...record,status:current ? "current" : "superseded"};
   } catch (error) {
     throw safeExtractionError(error);
   }

@@ -6,6 +6,9 @@ import { fixtureContract, parseFixtureOutput, type Claim } from "./contract.ts";
 export const extractionKind = choice(["order","quotation"]);
 export type ExtractionKind = ReturnType<typeof extractionKind>;
 type Field = { start: number; end: number; text: string };
+export type GroundingRecord = {
+  field:string; outcome:"accepted"|"rejected"|"masked"; start:number|null; end:number|null; sourceText:string|null;
+};
 
 const labels = {
   description:["item","work"], quantity:["quantity","how many"], unit:["unit"],
@@ -39,6 +42,27 @@ function groundedLines(source: string) {
     values.set(label,[...(values.get(label) ?? []),field]);
   }
   return (role: Role) => labels[role].flatMap(label => values.get(label) ?? []);
+}
+
+// Trace a failed structured attempt without persisting provider text or untrusted keys.
+export function rejectedGrounding(kind:ExtractionKind, source:string, output:unknown):GroundingRecord[] {
+  const fields = (output as {fields?:unknown} | null)?.fields;
+  if (!fields || typeof fields!=="object" || Array.isArray(fields)) return [];
+  const known = fixtureContract.outputSchema.variants[kind].properties.fields.properties;
+  const lookup = groundedLines(source);
+  const submitted = Object.keys(fields);
+  const records:GroundingRecord[] = [];
+  for (const role of Object.keys(known) as Role[]) {
+    if (!Object.hasOwn(fields,role)) continue;
+    const matches = lookup(role);
+    const candidate = matches.length===1 && matches[0]?.text ? matches[0] : null;
+    records.push({field:role,outcome:candidate?.text.includes("*") ? "masked" : "rejected",
+      start:candidate?.start ?? null,end:candidate?.end ?? null,sourceText:null});
+  }
+  if (submitted.some(role => !Object.hasOwn(known,role))) {
+    records.push({field:"unrecognized",outcome:"rejected",start:null,end:null,sourceText:null});
+  }
+  return records;
 }
 
 const questions: Record<Role,string> = {

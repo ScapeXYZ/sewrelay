@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import recorded from "./recorded.json" with { type: "json" };
-import { extractionKind, GroundingError, missingInformation, verifySuggestion, type ExtractionContext, type Failure } from "./grounding.ts";
+import { extractionKind, GroundingError, missingInformation, rejectedGrounding, verifySuggestion,
+  type ExtractionContext, type Failure, type GroundingRecord } from "./grounding.ts";
 import { fixtureContract, hashFixtureContract } from "./contract.ts";
 import { maskExtractionInput, maskPrivateText } from "./masking.ts";
 export { canonicalFixtureContract, fixtureContract, hashFixtureContract, parseFixtureOutput } from "./contract.ts";
@@ -44,18 +45,18 @@ export function runFixtureExtraction(id: string, source: string, context: Extrac
 
 // The caller has verified the raw evidence and owner decisions in a locked transaction.
 export function runPreparedQuotationFixture(id:string, raw:string, prepared:string, context:ExtractionContext,
-  recordAttempt?: (attempt:ValidationAttempt) => void) {
+  recordAttempt?: (attempt:ValidationAttempt) => void, recordGrounding?: (attempt:number,rows:GroundingRecord[]) => void) {
   const preparedInputHash = createHash("sha256").update(prepared,"utf8").digest("hex");
   const result = prepared.length !== raw.length || raw.length > 8000 || recordedFixture(id)?.kind !== "quotation"
     ? fallback("unknown_fixture",0)
     : detectsFixtureInjection(raw) || detectsFixtureInjection(prepared)
       ? fallback("injection_detected",0)
-      : consumeFixture(id,raw,prepared,context,recordAttempt);
+      : consumeFixture(id,raw,prepared,context,recordAttempt,recordGrounding);
   return {result,preparedInputHash};
 }
 
 function consumeFixture(id:string, source:string, masked:string, context:ExtractionContext,
-  recordAttempt?: (attempt: ValidationAttempt) => void) {
+  recordAttempt?: (attempt: ValidationAttempt) => void, recordGrounding?: (attempt:number,rows:GroundingRecord[]) => void) {
   const fixture = recordedFixture(id);
   if (!fixture || source !== fixture.source) return fallback("unknown_fixture",0);
   const kind = extractionKind(fixture.kind,"fixture kind");
@@ -72,11 +73,15 @@ function consumeFixture(id:string, source:string, masked:string, context:Extract
     try {
       const suggestion = verifySuggestion(kind,masked,output,context);
       record("accepted");
+      recordGrounding?.(attempts,Object.entries(suggestion.fields).map(([field,claim]) => ({
+        field,outcome:"accepted",start:claim.start,end:claim.end,sourceText:claim.text,
+      })));
       return { status:"suggested" as const, attempts, suggestion,
         sourceHash:createHash("sha256").update(masked,"utf8").digest("hex") };
     } catch (error) {
       reason = error instanceof GroundingError ? error.code : "schema_invalid";
       record(reason);
+      if (recordGrounding) recordGrounding(attempts,rejectedGrounding(kind,masked,output));
     }
   }
   const guidance = missingInformation(kind,masked);

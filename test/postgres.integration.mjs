@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { registerHooks } from "node:module";
 import { renderedAction, submitForm, withProduction } from "./production-http.mjs";
 import { before, after, test } from "node:test";
 import { Pool } from "pg";
@@ -1323,6 +1324,119 @@ async function rawReviewCase({referenceOnly=false,rawText,fixtureId="synthetic-a
 }
 
 const phoneDisclosure = "I confirm this value will be sent to an external AI model.";
+
+test("raw attempt rows: reconstruct run and enforce immutable two-attempt evidence", async () => {
+  const c = await rawReviewCase({fixtureId:"synthetic-one-retry"});
+  const prepared = await c.prepare();
+  const run = await c.process(prepared);
+  const stored = await extractionService.readExtractionRunForSession(app,token,c.fixture.id,run.id);
+  const rows = stored.details.attemptRecords;
+  assert.ok(Array.isArray(rows),"individual attempt rows are missing");
+  assert.deepEqual(rows.map(row => [row.number,row.outcome,row.errorCode]),[[1,"invalid_json","invalid_json"],[2,"accepted",null]]);
+  for (const row of rows) {
+    assert.equal(row.runId,run.id);
+    assert.equal(row.evidenceId,stored.evidenceId);
+    assert.equal(row.promptHash,stored.promptHash);
+    assert.equal(row.provider,stored.details.provider);
+    assert.equal(row.model,stored.details.model);
+    assert.ok(Number.isFinite(Date.parse(row.recordedAt)));
+  }
+  assert.deepEqual(rows.map(row => ({number:row.number,outcome:row.outcome,output:row.sanitizedOutput,
+    recordedAt:new Date(row.recordedAt).toISOString()})),stored.details.attemptLog);
+  assert.equal(stored.details.preparedInput,prepared.text);
+  assert.equal(rows[1].grounding.find(row => row.field==="materials").sourceText,"NGN 10,000");
+  assert.equal(stored.details.suggestion.fields.materials.text,"NGN 10,000");
+  await assert.rejects(app.query(`INSERT INTO sewrelay.extraction_raw_attempts
+    (owner_id,run_id,evidence_id,prompt_hash,attempt_count,provider,model,attempt_number,outcome,error_code,sanitized_output,recorded_at)
+    SELECT owner_id,run_id,evidence_id,prompt_hash,attempt_count,provider,model,3,outcome,error_code,sanitized_output,recorded_at
+    FROM sewrelay.extraction_raw_attempts WHERE run_id=$1 AND attempt_number=1`,[run.id]),{code:"23514"});
+  for (const [pool,code] of [[app,"42501"],[admin,"55000"]]) {
+    await assert.rejects(pool.query("UPDATE sewrelay.extraction_raw_attempts SET sanitized_output=sanitized_output WHERE run_id=$1",[run.id]),{code});
+    await assert.rejects(pool.query("DELETE FROM sewrelay.extraction_raw_attempts WHERE run_id=$1",[run.id]),{code});
+  }
+});
+
+test("raw provider spy: received UTF-8 bytes and independently hashed persisted input match", async () => {
+  const c = await rawReviewCase({fixtureId:"synthetic-one-retry"});
+  const prepared = await c.prepare();
+  const reviewUrl = new URL("../server/extraction/raw-review.ts?provider-spy",import.meta.url);
+  const providerUrl = new URL("../server/extraction/provider.ts",import.meta.url).href;
+  const spyKey = "sewrelay-test-provider-spy";
+  const wrapper = `export * from ${JSON.stringify(providerUrl)};
+    import { runPreparedQuotationFixture as run } from ${JSON.stringify(providerUrl)};
+    export function recordedFixture() { throw new Error("fixture lookup is unavailable during reconstructed review"); }
+    export function runPreparedQuotationFixture(...args) {
+      globalThis[Symbol.for(${JSON.stringify(spyKey)})](args[2]);
+      return run(...args);
+    }`;
+  const captures = [];
+  const key = Symbol.for(spyKey);
+  globalThis[key] = input => captures.push(Buffer.from(input,"utf8"));
+  const hook = registerHooks({resolve(specifier,context,nextResolve) {
+    if (context.parentURL===reviewUrl.href && specifier==="./provider.ts") {
+      return {shortCircuit:true,url:"data:text/javascript,"+encodeURIComponent(wrapper)};
+    }
+    return nextResolve(specifier,context);
+  }});
+  try {
+    const spyService = await import(reviewUrl.href);
+    const run = await spyService.processRawQuotationFixtureForSession(app,token,{orderId:c.fixture.id,evidenceId:c.opened.evidenceId,...prepared});
+    const stored = await spyService.readExtractionRunForSession(app,token,c.fixture.id,run.id);
+    assert.equal(captures.length,1);
+    assert.deepEqual(captures[0],Buffer.from(stored.details.preparedInput,"utf8"));
+    assert.equal(createHash("sha256").update(captures[0]).digest("hex"),stored.preparedInputHash);
+  } finally {
+    hook.deregister();
+    delete globalThis[key];
+  }
+});
+
+test("raw review status: decisions and stale quotation or order revisions supersede immutable runs", async () => {
+  const c = await rawReviewCase();
+  const firstInput = await c.decision(0);
+  const first = await c.record(firstInput);
+  await c.record(await c.decision(1,{choice:"mask_private"}));
+  const run = await c.process(await c.prepare());
+  const read = id => extractionService.readExtractionRunForSession(app,token,c.fixture.id,id);
+  const original = await read(run.id);
+  assert.equal(original.status,"current");
+  await c.record({...firstInput,choice:"mask_private",supersededDecisionId:first.id});
+  assert.deepEqual(await read(run.id),{...original,status:"superseded"});
+  const second = await c.process(await c.prepare());
+  assert.equal((await read(second.id)).status,"current");
+  await reviseQuoteForSession(app,token,quoteEdit(c.form,c.fixture.id,c.quoteId));
+  assert.equal((await read(second.id)).status,"superseded");
+
+  const other = await rawReviewCase({fixtureId:"synthetic-one-retry"});
+  const otherRun = await other.process(await other.prepare());
+  const before = await extractionService.readExtractionRunForSession(app,token,other.fixture.id,otherRun.id);
+  assert.equal(before.status,"current");
+  const orderRevision = orderEdit(other.fixture.form,other.fixture.id,1,1);
+  orderRevision.set("Revenue","101");
+  await reviseOrderForSession(app,token,orderRevision);
+  assert.deepEqual(await extractionService.readExtractionRunForSession(app,token,other.fixture.id,otherRun.id),
+    {...before,status:"superseded"});
+});
+
+test("raw grounding records: rejected and masked claims retain no private source text", async () => {
+  const bad = await rawReviewCase({fixtureId:"synthetic-invented-atomic-value"});
+  const rejected = await bad.process(await bad.prepare());
+  const rejectedRecord = await extractionService.readExtractionRunForSession(app,token,bad.fixture.id,rejected.id);
+  assert.ok(rejectedRecord.details.attemptRecords,"grounding rows are missing");
+  assert.ok(rejectedRecord.details.attemptRecords[0].grounding.some(row => row.field==="materials" && row.outcome==="rejected"));
+  assert.equal(rejectedRecord.details.suggestion,null);
+
+  const masked = await rawReviewCase({fixtureId:"synthetic-masked-grounding-quote"});
+  await masked.record(await masked.decision(0,{choice:"mask_private"}));
+  const run = await masked.process(await masked.prepare());
+  const stored = await extractionService.readExtractionRunForSession(app,token,masked.fixture.id,run.id);
+  const claim = stored.details.attemptRecords[0].grounding.find(row => row.field==="materials");
+  assert.equal(claim.outcome,"masked");
+  assert.equal(claim.sourceText,null);
+  assert.equal(stored.details.suggestion,null);
+  assert.doesNotMatch(JSON.stringify(stored),/08015550100/);
+  await assert.rejects(app.query("DELETE FROM sewrelay.extraction_raw_grounding WHERE run_id=$1",[run.id]),{code:"42501"});
+});
 
 test("raw evidence: original stored quotation and independently verified UTF-8 hash", async () => {
   const c = await rawReviewCase({rawText:"  Synthetic quotation \u2702\r\nMaterials: 08015550100\r\n "});

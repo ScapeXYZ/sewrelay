@@ -281,3 +281,39 @@ Apply migrations **001–013** in order for a fresh disposable PostgreSQL 16 dat
 | Git diff checks and staged Gitleaks | 0 each | No whitespace errors or secret findings. |
 
 All 253 baseline tests and the recorded fixture corpus were retained. Evidence came from local Node and PostgreSQL runs, Git and Gitleaks.
+
+## Individual attempt and grounding records
+
+Baseline `1335381fa8fc60a51ef16413d95185538818ddbd`. The four focused regressions were written and executed before implementation. The provider-input check already passed. All data was synthetic.
+
+[Migration 014](../db/migrations/014_raw_extraction_attempts.sql) binds each immutable attempt row to its authoritative run and input evidence, including provider, model, prompt hash, attempt number, outcome, allowlisted error code, sanitized output and timestamp. The database enforces attempts 1 and 2 only, within the run's declared count. Grounding rows bind to the individual attempt. Accepted claims retain exact prepared-source substrings and offsets. Rejected attempts retain outcomes for submitted claim roles and safe source offsets when available. Masked and rejected claims carry no source text. Malformed JSON has an attempt outcome with no attributable claim. The fixture runner creates no business facts.
+
+The [owner read service](../server/extraction/raw-review.ts) assembles the persisted run, exact prepared input, suggestions, attempts and grounding records. It checks current order and quotation revisions and the unchanged canonical effective-decision hash in one database snapshot. Superseded runs remain readable through the same owner scope. The [test-only provider spy](../test/postgres.integration.mjs) wraps the actual fixture boundary via a Node loader hook. It captures the received UTF-8 bytes, verifies the independent SHA-256 and reads the persisted record with fixture lookup disabled. The production entry point has no injected provider.
+
+Migration verification found the same count and checksum for all 12 historical JSON detail rows before and after. Historical rows keep their JSON and receive no synthesized normalized attempts or grounding records. The original fixture entries are unchanged. One synthetic masked-claim fixture was added for coverage.
+
+### Test-first regression output
+
+`node --test --test-name-pattern '^raw (attempt rows|provider spy|review status|grounding records):' test/postgres.integration.mjs` returned `tests 4, pass 1, fail 3` (exit 1) before implementation and `tests 4, pass 4, fail 0` (exit 0) afterward.
+
+| Exact named regression | Baseline output | Green output |
+| --- | --- | --- |
+| raw attempt rows: reconstruct run and enforce immutable two-attempt evidence | `AssertionError [ERR_ASSERTION]: individual attempt rows are missing` | PASS. Two bound rows, reconstruction, accepted substring and mutation denials verified. |
+| raw provider spy: received UTF-8 bytes and independently hashed persisted input match | PASS. Captured bytes and independently recalculated SHA-256 matched. | PASS. Persisted review was also readable with fixture lookup disabled. |
+| raw review status: decisions and stale quotation or order revisions supersede immutable runs | Strict equality failed, `undefined` instead of `current`. | PASS. Initial current status, decision supersession, quote and order staleness, and unchanged historical details verified. |
+| raw grounding records: rejected and masked claims retain no private source text | `AssertionError [ERR_ASSERTION]: grounding rows are missing` | PASS. Rejected and masked claims were recorded without private source text or a successful suggestion. |
+
+### Attempt evidence database rerun
+
+Apply migrations **001–014** in order for a fresh disposable database. For a disposable database at 013, apply `psql -X -v ON_ERROR_STOP=1 -f db/migrations/014_raw_extraction_attempts.sql` as the database owner using the private migration connection. Migration 014 is applied in the verification cluster. Use the [isolated rerun setup](PHASE-8A-1C.md#independent-postgresql-rerun), then build and run `npm run test:db`.
+
+| Acceptance check | Exit | Actual result |
+| --- | ---: | --- |
+| `npm test` | 0 | `tests 115, pass 115, fail 0` |
+| `npm run test:db` | 0 | `tests 146, pass 146, fail 0` on PostgreSQL 16.16. |
+| Both dependency and origin coverage guards | 0 each | 170 lockfile entries checked and 13 production mutation checks matched. |
+| Typecheck, lint and production build | 0 each | Production route table generated without diagnostics. |
+| npm audit | 0 | Zero known vulnerabilities reported. |
+| Git diff checks and staged Gitleaks | 0 each | No whitespace errors or secret findings. |
+
+All 256 baseline tests and 36 baseline fixture entries were retained. Evidence came from the local Node test runner, PostgreSQL, Git and Gitleaks.
