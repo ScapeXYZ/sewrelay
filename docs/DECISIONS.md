@@ -67,3 +67,5 @@ Neither option has passed.
 - AI and hosting budgets are separate.
 - This ruling supersedes the previous T00 budget and the R0 fallback. T00, T01 and M2 remain **LOCKED**.
 - Step 0 stopped on November 30, 2026. The Celo KeyStore controller returned **8.622152447932545797 CELO per registration** at block **84,141,763**. This exceeds both the fee threshold and total CELO ceiling. [Step 0 evidence](evidence/m1/step-0/README.md)
+- Claude subsequently restored **R0 as a conditional registration fallback at the December 2, 2026, 12:00 WAT checkpoint**. If M1 remains blocked, refer R0 to Claude for a separate ruling and individual approval before any action. The T00 budget remains superseded. T00, T01 and M2 remain **LOCKED**.
+- The unregistered-session option preserves the account permission path but leaves the first-admin registration charge in place on a fresh Celo wallet. The proposed path remains **BLOCKED**. No sponsor response or fee sponsorship has been confirmed. [Alternative-path findings](evidence/m1/step-0/unregistered-session.md) · [M1 runbook](runbooks/M1.md)

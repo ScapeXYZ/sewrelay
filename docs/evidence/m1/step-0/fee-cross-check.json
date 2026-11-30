@@ -1,0 +1,152 @@
+[
+  {
+    "label": "Forno chain id",
+    "url": "https://forno.celo.org",
+    "at": "2026-11-30T12:52:12.065Z",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_chainId",
+      "params": []
+    },
+    "http": 200,
+    "response": {
+      "jsonrpc": "2.0",
+      "result": "0xa4ec",
+      "id": 1
+    }
+  },
+  {
+    "label": "Forno pinned block",
+    "url": "https://forno.celo.org",
+    "at": "2026-11-30T12:52:12.122Z",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "eth_getBlockByNumber",
+      "params": [
+        "0x503e6c3",
+        false
+      ]
+    },
+    "http": 200,
+    "response": {
+      "jsonrpc": "2.0",
+      "result": {
+        "number": "0x503e6c3",
+        "hash": "0xe3d5bc3ff79080fef3ebe5c86149e9a94bd953d4252e4a714d895e10b199bcf0",
+        "timestamp": "0x6b0d6f19"
+      },
+      "id": 2
+    }
+  },
+  {
+    "label": "Forno controller fee",
+    "url": "https://forno.celo.org",
+    "at": "2026-11-30T12:52:12.123Z",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 3,
+      "method": "eth_call",
+      "params": [
+        {
+          "to": "0x47bA5fc2A5b0CcB24BA3fAC9D4B59400eE9fd1D6",
+          "data": "0x878c6d97"
+        },
+        "0x503e6c3"
+      ]
+    },
+    "http": 200,
+    "response": {
+      "jsonrpc": "2.0",
+      "result": "0x00000000000000000000000000000000000000000000000077a809f82248bb05",
+      "id": 3
+    }
+  },
+  {
+    "label": "Celoscan read interface",
+    "url": "https://celoscan.io/readContract?m=normal&a=0x47bA5fc2A5b0CcB24BA3fAC9D4B59400eE9fd1D6&v=0x47bA5fc2A5b0CcB24BA3fAC9D4B59400eE9fd1D6",
+    "at": "2026-11-30T12:52:12.123Z",
+    "http": 200,
+    "summary": {
+      "feeFunctionPresent": true,
+      "challenge": false
+    }
+  },
+  {
+    "label": "Blockscout verified ABI",
+    "url": "https://celo.blockscout.com/api/v2/smart-contracts/0x47bA5fc2A5b0CcB24BA3fAC9D4B59400eE9fd1D6",
+    "at": "2026-11-30T12:52:12.171Z",
+    "http": 200,
+    "response": {
+      "feeABI": [
+        {
+          "inputs": [],
+          "name": "getRegistrationFeeInWei",
+          "outputs": [
+            {
+              "internalType": "uint256",
+              "name": "",
+              "type": "uint256"
+            }
+          ],
+          "stateMutability": "view",
+          "type": "function"
+        }
+      ],
+      "contract": "KeyStoreController",
+      "compilerVersion": "v0.8.26+commit.8a97fa7a",
+      "verified": true
+    }
+  },
+  {
+    "label": "Blockscout explorer RPC fee",
+    "url": "https://celo.blockscout.com/api/eth-rpc",
+    "at": "2026-11-30T12:52:12.173Z",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 4,
+      "method": "eth_call",
+      "params": [
+        {
+          "to": "0x47bA5fc2A5b0CcB24BA3fAC9D4B59400eE9fd1D6",
+          "data": "0x878c6d97"
+        },
+        "0x503e6c3"
+      ]
+    },
+    "http": 200,
+    "response": {
+      "jsonrpc": "2.0",
+      "result": "0x00000000000000000000000000000000000000000000000077a809f82248bb05",
+      "id": 4
+    }
+  },
+  {
+    "label": "Sourcify exact ABI",
+    "url": "https://sourcify.dev/server/v2/contract/42220/0x47bA5fc2A5b0CcB24BA3fAC9D4B59400eE9fd1D6?fields=abi,compilation",
+    "at": "2026-11-30T12:52:12.173Z",
+    "http": 200,
+    "response": {
+      "feeABI": [
+        {
+          "name": "getRegistrationFeeInWei",
+          "type": "function",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "",
+              "type": "uint256",
+              "internalType": "uint256"
+            }
+          ],
+          "stateMutability": "view"
+        }
+      ],
+      "contract": "KeyStoreController",
+      "compilerVersion": "0.8.26+commit.8a97fa7a",
+      "match": "exact_match",
+      "runtimeMatch": "exact_match"
+    }
+  }
+]
