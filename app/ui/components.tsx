@@ -8,8 +8,10 @@ export function Button({ tone = "primary", ...props }: ComponentProps<"button"> 
   return <button {...props} className={styles.button + (tone === "quiet" ? " " + styles.quiet : "")} />;
 }
 
-export function ButtonLink({ href, children, tone = "primary" }: { href: string; children: ReactNode; tone?: Tone }) {
-  return <Link href={href} className={styles.button + (tone === "quiet" ? " " + styles.quiet : "")}>{children}</Link>;
+export function ButtonLink({ href, children, tone = "primary", native = false }: { href: string; children: ReactNode; tone?: Tone; native?: boolean }) {
+  const className = styles.button + (tone === "quiet" ? " " + styles.quiet : "");
+  if (native) return <a href={href} className={className}>{children}</a>;
+  return <Link href={href} className={className}>{children}</Link>;
 }
 
 export function Field({ label, ...props }: ComponentProps<"input"> & { label: ReactNode }) {

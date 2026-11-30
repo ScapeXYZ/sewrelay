@@ -2,7 +2,19 @@
 
 No independent pilot was secured. The current evidence comes from local engineering tests with synthetic data.
 
-See the [submission draft](docs/SUBMISSION.md), [UI foundation verification](docs/UI-FOUNDATION.md), [extraction review verification](docs/PHASE-8A-2B.md), [tooling workflow](docs/TOOLING.md) and [implementation tracker](docs/IMPLEMENTATION-TRACKER.md).
+See the [submission draft](docs/SUBMISSION.md), [presentation verification](docs/PRESENTATION-VERIFICATION.md), [extraction review verification](docs/PHASE-8A-2B.md), [tooling workflow](docs/TOOLING.md) and [implementation tracker](docs/IMPLEMENTATION-TRACKER.md).
+
+## Public presentation
+
+The landing page at `/` introduces the workflow. The `/evidence` and `/agent` pages report the current evidence and identity status. All three render without database credentials. Sign in through `/login` to use the authenticated `/orders` workspace.
+
+```sh
+npm ci
+npm run build
+npm start
+```
+
+Open the loopback URL printed by Next.js. The production public routes and anonymous workspace boundary can be checked in a separate terminal after building with `npm run test:presentation`.
 
 ## Local owner workspace
 
@@ -14,7 +26,11 @@ Phase 8A.2b adds quotation extraction review for authenticated owners. Matching 
 
 Use Node.js 24.14.1, pinned in [.nvmrc](.nvmrc), and the committed npm lockfile. For an isolated local PostgreSQL 16 database, apply all sixteen [SQL migrations](db/migrations/) in order as the database owner. Give the application a separate non-owner login that inherits `sewrelay_app`. Supply its local connection URL in `SEWRELAY_DATABASE_URL`. Provision a local owner with `npm run seed:owner` using a local migration connection in `SEWRELAY_SEED_DATABASE_URL` and privately supplied `SEWRELAY_OWNER_EMAIL` and `SEWRELAY_OWNER_PASSWORD`. Both dev and start scripts bind to loopback. Session cookies always set Secure, HttpOnly and SameSite=Lax.
 
-`npm test` runs offline tests. Build before running `npm run test:db`, which also starts the production build on a temporary loopback port. The database suite writes only synthetic records to a disposable database. The origin coverage guard runs during verification and builds. See the [8A.1c verification](docs/PHASE-8A-1C.md) and [commands for the existing isolated test cluster](docs/PHASE-8A-1C.md#independent-postgresql-rerun).
+`npm test` runs offline tests. Build before running `npm run test:db`, which also starts the production build on a temporary loopback port. The database suite writes only synthetic records to a disposable database. On the verification machine, run `powershell.exe -NoProfile -File C:\dev\sewrelay-tools\rerun-postgres.ps1` after building to verify both local roles and run the database suite. The script reads credentials privately. For a fresh installation use the [database prerequisites](docs/PHASE-8A-2B.md#database-rerun).
+
+Presentation verification observed 117 offline, 174 PostgreSQL and 5 public-route checks passing. The origin and financial dependency guards run during verification and builds. The presentation copy guard also runs during production builds. [Commands and observations](docs/PRESENTATION-VERIFICATION.md#acceptance-results)
+
+The [submission draft’s market research](docs/SUBMISSION.md#external-market-context) uses published Nigerian MSME and enterprise research for context. That research does not establish adoption or savings for SewRelay.
 
 SewRelay is the provisional name of a production operations agent in validation for [Agents Open for Business](https://www.loops.house/agents-open-for-business).
 

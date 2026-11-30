@@ -25,7 +25,7 @@ export function Workspace({ children }: { children: ReactNode }) {
   return <>
     <a className={styles.skip} href="#workspace-content">Skip to content</a>
     <header className={styles.header}><div className={`frame ${styles.headerInner}`}>
-      <Link href="/" className={styles.brand}>{brand.name}<span aria-hidden="true">.</span></Link>
+      <Link href="/orders" className={styles.brand}>{brand.name}<span aria-hidden="true">.</span></Link>
       <form action={logoutAction}><Button tone="quiet" type="submit">Sign out</Button></form>
     </div></header>
     <main id="workspace-content" tabIndex={-1} className={`frame ${styles.main}`}>{children}</main>

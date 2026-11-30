@@ -1,0 +1,61 @@
+{
+  "lighthouseVersion": "13.6.0",
+  "fetchTime": "2026-11-30T10:45:08.161Z",
+  "finalDisplayedUrl": "http://127.0.0.1:3128/",
+  "hostUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36",
+  "networkUserAgent": "Mozilla/5.0 (Linux; Android 11; moto g power (2022)) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Mobile Safari/537.36",
+  "formFactor": "mobile",
+  "screenEmulation": {
+    "mobile": true,
+    "width": 360,
+    "height": 800,
+    "deviceScaleFactor": 2,
+    "disabled": false
+  },
+  "throttlingMethod": "simulate",
+  "scores": {
+    "performance": 0.98,
+    "accessibility": 1,
+    "bestPractices": 0.96
+  },
+  "javascript": {
+    "resourceType": "script",
+    "label": "Script",
+    "requestCount": 7,
+    "transferSize": 141833
+  },
+  "auditScoresBelowOne": [
+    {
+      "id": "total-blocking-time",
+      "score": 0.94
+    },
+    {
+      "id": "max-potential-fid",
+      "score": 0.64
+    },
+    {
+      "id": "errors-in-console",
+      "score": 0
+    },
+    {
+      "id": "interactive",
+      "score": 0.98
+    },
+    {
+      "id": "unused-javascript",
+      "score": 0.5
+    },
+    {
+      "id": "legacy-javascript-insight",
+      "score": 0.5
+    },
+    {
+      "id": "network-dependency-tree-insight",
+      "score": 0
+    },
+    {
+      "id": "render-blocking-insight",
+      "score": 0
+    }
+  ]
+}

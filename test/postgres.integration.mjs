@@ -923,6 +923,7 @@ test("production HTTP rejects cross-origin mutations and isolates revision pages
     login.set("password", password);
     let cookie;
     await checkMutation("loginAction", "/login", login, undefined, async response => {
+      assert.equal(response.headers.get("location"), "/orders");
       const setCookie = response.headers.getSetCookie().find(value => value.startsWith("sewrelay_session="));
       assert.ok(setCookie, "login set a session cookie");
       for (const attribute of [/;\s*Secure(?:;|$)/i, /;\s*HttpOnly(?:;|$)/i, /;\s*SameSite=Lax(?:;|$)/i, /;\s*Max-Age=86400(?:;|$)/i]) {
@@ -1148,8 +1149,8 @@ test("production HTTP rejects cross-origin mutations and isolates revision pages
       assert.equal((await app.query("SELECT 1 FROM sewrelay.extraction_draft_acknowledgments WHERE run_id=$1",[drafted.id])).rowCount,1);
     });
     await submitForm(origin,base+"&screen=consent",manual,origin,cookie);
-    const logout = await formAt("/", new FormData(), "Sign out", cookie);
-    await checkMutation("logoutAction", "/", logout, cookie, async response => {
+    const logout = await formAt("/orders", new FormData(), "Sign out", cookie);
+    await checkMutation("logoutAction", "/orders", logout, cookie, async response => {
       assert.equal(response.headers.get("location"), "/login");
       assert.equal(await currentOwner(app, cookie.slice("sewrelay_session=".length)), null);
       assert.ok(response.headers.getSetCookie().some(value => value.startsWith("sewrelay_session=;")));

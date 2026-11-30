@@ -15,7 +15,7 @@ export async function loginAction(form: FormData) {
     path: "/",
     maxAge: 86400,
   });
-  redirect("/");
+  redirect("/orders");
 }
 
 export async function logoutAction() {

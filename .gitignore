@@ -30,6 +30,9 @@ logs/
 
 # Private validation evidence
 evidence/
+!/app/evidence/
+/app/evidence/*
+!/app/evidence/page.tsx
 private-evidence/
 private/
 
