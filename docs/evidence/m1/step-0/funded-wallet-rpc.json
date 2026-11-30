@@ -1,0 +1,657 @@
+{
+  "wallet": "0xfb156464412d4FB0b87802c9cfDb5833dd7C648d",
+  "agentURI": "https://raw.githubusercontent.com/ScapeXYZ/sewrelay/48bdb6e5df7ea185a5ca77a4f6557d3ab856768e/docs/evidence/m1/step-0/agent-card.draft.json",
+  "firstAttempt": {
+    "wallet": "0xfb156464412d4FB0b87802c9cfDb5833dd7C648d",
+    "rpc": "https://forno.celo.org",
+    "agentURI": "https://raw.githubusercontent.com/ScapeXYZ/sewrelay/48bdb6e5df7ea185a5ca77a4f6557d3ab856768e/docs/evidence/m1/step-0/agent-card.draft.json",
+    "startedAt": "2026-11-30T16:41:58.760Z",
+    "records": [
+      {
+        "label": "Celo chain",
+        "at": "2026-11-30T16:41:58.778Z",
+        "request": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "method": "eth_chainId",
+          "params": []
+        },
+        "http": 200,
+        "response": {
+          "jsonrpc": "2.0",
+          "result": "0xa4ec",
+          "id": 1
+        }
+      },
+      {
+        "label": "Pinned block",
+        "at": "2026-11-30T16:41:59.808Z",
+        "request": {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "method": "eth_getBlockByNumber",
+          "params": [
+            "latest",
+            false
+          ]
+        },
+        "http": 200,
+        "response": {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "result": {
+            "number": "0x5041f01",
+            "hash": "0x17531bf488adba8e15994eedc7791a15d1ed1b21e98de8fe684400b2da042278",
+            "timestamp": "0x6b0da757",
+            "baseFeePerGas": "0x2e90edd000"
+          }
+        }
+      },
+      {
+        "label": "CELO balance",
+        "at": "2026-11-30T16:42:00.302Z",
+        "request": {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "method": "eth_getBalance",
+          "params": [
+            "0xfb156464412d4FB0b87802c9cfDb5833dd7C648d",
+            "0x5041f01"
+          ]
+        },
+        "http": 400,
+        "response": {
+          "jsonrpc": "2.0",
+          "error": {
+            "code": -32019,
+            "message": "block is out of range"
+          },
+          "id": 3
+        }
+      },
+      {
+        "label": "Owner account code",
+        "at": "2026-11-30T16:42:00.304Z",
+        "request": {
+          "jsonrpc": "2.0",
+          "id": 4,
+          "method": "eth_getCode",
+          "params": [
+            "0xfb156464412d4FB0b87802c9cfDb5833dd7C648d",
+            "0x5041f01"
+          ]
+        },
+        "http": 200,
+        "response": {
+          "jsonrpc": "2.0",
+          "result": "0x",
+          "id": 4
+        }
+      },
+      {
+        "label": "Identity registry code",
+        "at": "2026-11-30T16:42:00.307Z",
+        "request": {
+          "jsonrpc": "2.0",
+          "id": 5,
+          "method": "eth_getCode",
+          "params": [
+            "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
+            "0x5041f01"
+          ]
+        },
+        "http": 400,
+        "response": {
+          "jsonrpc": "2.0",
+          "error": {
+            "code": -32019,
+            "message": "block is out of range"
+          },
+          "id": 5
+        }
+      },
+      {
+        "label": "USDt decimals",
+        "at": "2026-11-30T16:42:00.313Z",
+        "request": {
+          "jsonrpc": "2.0",
+          "id": 6,
+          "method": "eth_call",
+          "params": [
+            {
+              "to": "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e",
+              "data": "0x313ce567"
+            },
+            "0x5041f01"
+          ]
+        },
+        "http": 400,
+        "response": {
+          "jsonrpc": "2.0",
+          "error": {
+            "code": -32019,
+            "message": "block is out of range"
+          },
+          "id": 6
+        }
+      },
+      {
+        "label": "USDt balance",
+        "at": "2026-11-30T16:42:00.317Z",
+        "request": {
+          "jsonrpc": "2.0",
+          "id": 7,
+          "method": "eth_call",
+          "params": [
+            {
+              "to": "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e",
+              "data": "0x70a08231000000000000000000000000fb156464412d4fb0b87802c9cfdb5833dd7c648d"
+            },
+            "0x5041f01"
+          ]
+        },
+        "http": 200,
+        "response": {
+          "jsonrpc": "2.0",
+          "result": "0x00000000000000000000000000000000000000000000000000000000000f7c8f",
+          "id": 7
+        }
+      },
+      {
+        "label": "KeyStore active key list",
+        "at": "2026-11-30T16:42:00.319Z",
+        "request": {
+          "jsonrpc": "2.0",
+          "id": 8,
+          "method": "eth_call",
+          "params": [
+            {
+              "to": "0x83b30935f36d6ccf9B1ec3b5E47F2866b97cd27c",
+              "data": "0x34e80c34000000000000000000000000fb156464412d4fb0b87802c9cfdb5833dd7c648d"
+            },
+            "0x5041f01"
+          ]
+        },
+        "http": 200,
+        "response": {
+          "jsonrpc": "2.0",
+          "result": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000",
+          "id": 8
+        }
+      },
+      {
+        "label": "ERC-8004 identity NFT count",
+        "at": "2026-11-30T16:42:00.321Z",
+        "request": {
+          "jsonrpc": "2.0",
+          "id": 9,
+          "method": "eth_call",
+          "params": [
+            {
+              "to": "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
+              "data": "0x70a08231000000000000000000000000fb156464412d4fb0b87802c9cfdb5833dd7c648d"
+            },
+            "0x5041f01"
+          ]
+        },
+        "http": 200,
+        "response": {
+          "jsonrpc": "2.0",
+          "result": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "id": 9
+        }
+      },
+      {
+        "label": "Controller registration fee",
+        "at": "2026-11-30T16:42:00.325Z",
+        "request": {
+          "jsonrpc": "2.0",
+          "id": 10,
+          "method": "eth_call",
+          "params": [
+            {
+              "to": "0x47bA5fc2A5b0CcB24BA3fAC9D4B59400eE9fd1D6",
+              "data": "0x878c6d97"
+            },
+            "0x5041f01"
+          ]
+        },
+        "http": 400,
+        "response": {
+          "jsonrpc": "2.0",
+          "error": {
+            "code": -32019,
+            "message": "block is out of range"
+          },
+          "id": 10
+        }
+      },
+      {
+        "label": "Gas price, sampled at read time",
+        "at": "2026-11-30T16:42:00.327Z",
+        "request": {
+          "jsonrpc": "2.0",
+          "id": 11,
+          "method": "eth_gasPrice",
+          "params": []
+        },
+        "http": 200,
+        "response": {
+          "jsonrpc": "2.0",
+          "result": "0x2f25f0c900",
+          "id": 11
+        }
+      },
+      {
+        "label": "Owner nonce",
+        "at": "2026-11-30T16:42:00.328Z",
+        "request": {
+          "jsonrpc": "2.0",
+          "id": 12,
+          "method": "eth_getTransactionCount",
+          "params": [
+            "0xfb156464412d4FB0b87802c9cfDb5833dd7C648d",
+            "0x5041f01"
+          ]
+        },
+        "http": 200,
+        "response": {
+          "jsonrpc": "2.0",
+          "result": "0x2",
+          "id": 12
+        }
+      }
+    ],
+    "observed": {
+      "block": 84156161,
+      "blockHash": "0x17531bf488adba8e15994eedc7791a15d1ed1b21e98de8fe684400b2da042278",
+      "blockTime": "2026-11-30T16:41:59.000Z",
+      "code": "0x",
+      "delegation": null,
+      "keyCount": 0,
+      "identityCount": "0",
+      "gasPriceWei": "202500000000",
+      "nonce": 2
+    },
+    "stop": "Registry code is missing"
+  },
+  "rpc": "https://celo-rpc.publicnode.com",
+  "records": [
+    {
+      "label": "Chain",
+      "at": "2026-11-30T16:43:12.149Z",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "eth_chainId",
+        "params": []
+      },
+      "http": 200,
+      "response": {
+        "jsonrpc": "2.0",
+        "result": "0xa4ec",
+        "id": 1
+      }
+    },
+    {
+      "label": "Block",
+      "at": "2026-11-30T16:43:12.929Z",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "eth_getBlockByNumber",
+        "params": [
+          "0x5041f01",
+          false
+        ]
+      },
+      "http": 200,
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "result": {
+          "number": "0x5041f01",
+          "hash": "0x17531bf488adba8e15994eedc7791a15d1ed1b21e98de8fe684400b2da042278",
+          "timestamp": "0x6b0da757",
+          "baseFeePerGas": "0x2e90edd000"
+        }
+      }
+    },
+    {
+      "label": "CELO balance",
+      "at": "2026-11-30T16:43:13.411Z",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "eth_getBalance",
+        "params": [
+          "0xfb156464412d4FB0b87802c9cfDb5833dd7C648d",
+          "0x5041f01"
+        ]
+      },
+      "http": 200,
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "result": "0x11403aeb60a13e840"
+      }
+    },
+    {
+      "label": "Owner account code",
+      "at": "2026-11-30T16:43:13.412Z",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 4,
+        "method": "eth_getCode",
+        "params": [
+          "0xfb156464412d4FB0b87802c9cfDb5833dd7C648d",
+          "0x5041f01"
+        ]
+      },
+      "http": 200,
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 4,
+        "result": "0x"
+      }
+    },
+    {
+      "label": "Identity registry code",
+      "at": "2026-11-30T16:43:13.413Z",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 5,
+        "method": "eth_getCode",
+        "params": [
+          "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
+          "0x5041f01"
+        ]
+      },
+      "http": 200,
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 5,
+        "result": {
+          "bytes": 130,
+          "keccak256": "0xd0e45b1d89fa9b6cc7e97c1f155d64180e5c232aaccf9900ef9d4fd738c02b41"
+        }
+      }
+    },
+    {
+      "label": "USDt decimals",
+      "at": "2026-11-30T16:43:13.418Z",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 6,
+        "method": "eth_call",
+        "params": [
+          {
+            "to": "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e",
+            "data": "0x313ce567"
+          },
+          "0x5041f01"
+        ]
+      },
+      "http": 200,
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 6,
+        "result": "0x0000000000000000000000000000000000000000000000000000000000000006"
+      }
+    },
+    {
+      "label": "USDt balance",
+      "at": "2026-11-30T16:43:13.420Z",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 7,
+        "method": "eth_call",
+        "params": [
+          {
+            "to": "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e",
+            "data": "0x70a08231000000000000000000000000fb156464412d4fb0b87802c9cfdb5833dd7c648d"
+          },
+          "0x5041f01"
+        ]
+      },
+      "http": 200,
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 7,
+        "result": "0x00000000000000000000000000000000000000000000000000000000000f7c8f"
+      }
+    },
+    {
+      "label": "KeyStore key list",
+      "at": "2026-11-30T16:43:13.422Z",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 8,
+        "method": "eth_call",
+        "params": [
+          {
+            "to": "0x83b30935f36d6ccf9B1ec3b5E47F2866b97cd27c",
+            "data": "0x34e80c34000000000000000000000000fb156464412d4fb0b87802c9cfdb5833dd7c648d"
+          },
+          "0x5041f01"
+        ]
+      },
+      "http": 200,
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 8,
+        "result": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    {
+      "label": "ERC-8004 identity count",
+      "at": "2026-11-30T16:43:13.423Z",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 9,
+        "method": "eth_call",
+        "params": [
+          {
+            "to": "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
+            "data": "0x70a08231000000000000000000000000fb156464412d4fb0b87802c9cfdb5833dd7c648d"
+          },
+          "0x5041f01"
+        ]
+      },
+      "http": 200,
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 9,
+        "result": "0x0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    {
+      "label": "Registration fee",
+      "at": "2026-11-30T16:43:13.424Z",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 10,
+        "method": "eth_call",
+        "params": [
+          {
+            "to": "0x47bA5fc2A5b0CcB24BA3fAC9D4B59400eE9fd1D6",
+            "data": "0x878c6d97"
+          },
+          "0x5041f01"
+        ]
+      },
+      "http": 200,
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 10,
+        "result": "0x00000000000000000000000000000000000000000000000077c9abd005a0a643"
+      }
+    },
+    {
+      "label": "Gas price",
+      "at": "2026-11-30T16:43:13.425Z",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 11,
+        "method": "eth_gasPrice",
+        "params": []
+      },
+      "http": 200,
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 11,
+        "result": "0x2e90fd1240"
+      }
+    },
+    {
+      "label": "Owner nonce",
+      "at": "2026-11-30T16:43:13.425Z",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 12,
+        "method": "eth_getTransactionCount",
+        "params": [
+          "0xfb156464412d4FB0b87802c9cfDb5833dd7C648d",
+          "0x5041f01"
+        ]
+      },
+      "http": 200,
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 12,
+        "result": "0x2"
+      }
+    },
+    {
+      "label": "untagged",
+      "at": "2026-11-30T16:43:13.990Z",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 13,
+        "method": "eth_call",
+        "params": [
+          {
+            "from": "0xfb156464412d4FB0b87802c9cfDb5833dd7C648d",
+            "to": "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
+            "value": "0x0",
+            "data": "0xf2c298be0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000008a68747470733a2f2f7261772e67697468756275736572636f6e74656e742e636f6d2f536361706558595a2f73657772656c61792f343862646236653564663765613138356135636137376134663635353764336162383536373638652f646f63732f65766964656e63652f6d312f737465702d302f6167656e742d636172642e64726166742e6a736f6e00000000000000000000000000000000000000000000"
+          },
+          "0x5041f01"
+        ]
+      },
+      "http": 200,
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 13,
+        "result": "0x00000000000000000000000000000000000000000000000000000000000027ce"
+      }
+    },
+    {
+      "label": "untagged",
+      "at": "2026-11-30T16:43:13.991Z",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 14,
+        "method": "eth_estimateGas",
+        "params": [
+          {
+            "from": "0xfb156464412d4FB0b87802c9cfDb5833dd7C648d",
+            "to": "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
+            "value": "0x0",
+            "data": "0xf2c298be0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000008a68747470733a2f2f7261772e67697468756275736572636f6e74656e742e636f6d2f536361706558595a2f73657772656c61792f343862646236653564663765613138356135636137376134663635353764336162383536373638652f646f63732f65766964656e63652f6d312f737465702d302f6167656e742d636172642e64726166742e6a736f6e00000000000000000000000000000000000000000000"
+          },
+          "0x5041f01"
+        ]
+      },
+      "http": 200,
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 14,
+        "result": "0x3dc82"
+      }
+    },
+    {
+      "label": "altana-tagged",
+      "at": "2026-11-30T16:43:13.992Z",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 15,
+        "method": "eth_call",
+        "params": [
+          {
+            "from": "0xfb156464412d4FB0b87802c9cfDb5833dd7C648d",
+            "to": "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
+            "value": "0x0",
+            "data": "0xf2c298be0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000008a68747470733a2f2f7261772e67697468756275736572636f6e74656e742e636f6d2f536361706558595a2f73657772656c61792f343862646236653564663765613138356135636137376134663635353764336162383536373638652f646f63732f65766964656e63652f6d312f737465702d302f6167656e742d636172642e64726166742e6a736f6e00000000000000000000000000000000000000000000616c74616e612c63656c6f5f613332306435306639386563180080218021802180218021802180218021"
+          },
+          "0x5041f01"
+        ]
+      },
+      "http": 200,
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 15,
+        "result": "0x00000000000000000000000000000000000000000000000000000000000027ce"
+      }
+    },
+    {
+      "label": "altana-tagged",
+      "at": "2026-11-30T16:43:13.992Z",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 16,
+        "method": "eth_estimateGas",
+        "params": [
+          {
+            "from": "0xfb156464412d4FB0b87802c9cfDb5833dd7C648d",
+            "to": "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
+            "value": "0x0",
+            "data": "0xf2c298be0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000008a68747470733a2f2f7261772e67697468756275736572636f6e74656e742e636f6d2f536361706558595a2f73657772656c61792f343862646236653564663765613138356135636137376134663635353764336162383536373638652f646f63732f65766964656e63652f6d312f737465702d302f6167656e742d636172642e64726166742e6a736f6e00000000000000000000000000000000000000000000616c74616e612c63656c6f5f613332306435306639386563180080218021802180218021802180218021"
+          },
+          "0x5041f01"
+        ]
+      },
+      "http": 200,
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 16,
+        "result": "0x3df26"
+      }
+    }
+  ],
+  "observed": {
+    "chainId": 42220,
+    "block": 84156161,
+    "blockHash": "0x17531bf488adba8e15994eedc7791a15d1ed1b21e98de8fe684400b2da042278",
+    "blockTime": "2026-11-30T16:41:59.000Z",
+    "celo": "19.8889324762746",
+    "usdT": "1.014927",
+    "decimals": 6,
+    "code": "0x",
+    "delegation": null,
+    "keyCount": 0,
+    "identityCount": "0",
+    "feeCELO": "8.631619070768227907",
+    "gasPriceWei": "200001000000",
+    "nonce": 2,
+    "headroomPerEntryCELO": "9.494780977845050697",
+    "twoEntriesWithHeadroomCELO": "18.989561955690101394",
+    "availableCELO": "19.8889324762746",
+    "remainingAfterOneCELO": "10.394151498429549303",
+    "remainingAfterTwoCELO": "0.899370520584498606",
+    "simulations": [
+      {
+        "variant": "untagged",
+        "hypotheticalId": "10190",
+        "gas": "253058",
+        "gasIllustrationCELO": "0.050611853058"
+      },
+      {
+        "variant": "altana-tagged",
+        "hypotheticalId": "10190",
+        "gas": "253734",
+        "gasIllustrationCELO": "0.050747053734"
+      }
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "at": "2026-11-30T16:46:48.454Z",
+  "endpoint": "https://celo.blockscout.com/api/v2/addresses/0xfb156464412d4FB0b87802c9cfDb5833dd7C648d/transactions?filter=from",
+  "address": "0xfb156464412d4FB0b87802c9cfDb5833dd7C648d",
+  "indexHttp": 200,
+  "transactionHash": "0xd2b03ea32915d51e276cf0f8ac6e5ece6e7509a6de3019003f7ec7f36d7fa49a",
+  "blockNumber": 84155483,
+  "rpc": "https://celo-rpc.publicnode.com",
+  "source": "public RPC serialized transaction",
+  "reconstructedHash": "0xd2b03ea32915d51e276cf0f8ac6e5ece6e7509a6de3019003f7ec7f36d7fa49a",
+  "recoveredAddress": "0xfb156464412d4FB0b87802c9cfDb5833dd7C648d",
+  "matches": true
+}
