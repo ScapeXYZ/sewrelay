@@ -47,5 +47,31 @@ Lighthouse 13.6.0 ran on the landing page using mobile emulation at **360 × 800
 ## Provenance and open items
 
 - The presentation regressions used the project’s test-first methodology with local Node, Next.js and PostgreSQL. The Superpowers plugin did not run. The in-app browser reported no available browsers, so the visual evidence used installed Chrome via its DevTools protocol and Lighthouse. No Figma review ran. The recorded ChatGPT GitHub verification applies to the previous accepted phase. [Tooling](TOOLING.md)
-- The presentation guard checks the three public route files, their shared public shell, branding, README and the submission draft at build time. It checks specific affirmative phrases with case and spacing normalization. Required status and limitation text remains valid. Historical evidence, verification records and synthetic security tests are outside this public-copy allowlist. The current phrase list is provisional pending Claude’s exact list.
-- The [owner visual-review record](OWNER-VISUAL-REVIEW.md) is unsigned and pending the owner’s decision and Claude’s exact six items. Outreach counts and submission form fields remain pending. External research provides context only. [Submission draft](SUBMISSION.md)
+- The initial guard and review record used provisional wording. The closeout below records Claude’s exact requirements. Outreach counts and submission form fields remain pending. External research provides context only. [Submission draft](SUBMISSION.md)
+
+## Closeout verification
+
+Baseline `56ff6a596197dd6faa991ad56ed877717d08b79a`. The original screenshots and mobile Lighthouse measurements remain the historical presentation evidence. The layouts and extraction workflow were outside the closeout scope.
+
+The build guard scans the three public route sources, public shell, branding, README and submission draft. It rejects the exact list `autonomous`, `live payments`, `savings` and `customers` at word boundaries, with Unicode compatibility, case and spacing normalization. Dash separators are treated as spaces. Historical evidence, verification reports and test fixtures are outside that scope. The existing synthetic control confirms that the same content in those excluded paths leaves the build guard green.
+
+The exact pilot status is shared by the public landing and evidence pages and repeated in README. The tracker keeps Claude’s 65% total and corrected allocation. Submission-facing copy records the Altana checkpoint, optional Textile work and conditional R0 fallback. The [owner review record](OWNER-VISUAL-REVIEW.md) contains Claude’s six items and the attestation for the owner to complete. It remains unsigned.
+
+### Test-first results
+
+Before implementing the corrections, `node --test test/presentation-guard.test.mjs test/presentation-http.mjs` exited 1 with **4 passed and 8 failed**. All four new term tests reported `expected rejection` for the exact lowercase terms. The outside-list control failed because the old guard rejected `production ready`. The evidence response omitted the exact pilot status, and the new favicon test returned 404 instead of 200. Those two HTTP failures caused the parent to fail. The historical exclusion control and the landing, agent and anonymous workspace assertions already passed.
+
+After implementation, all four exact word and phrase tests passed their lowercase, uppercase and initial-capital variants. The outside-list control and historical exclusion control passed. Production HTTP served the exact status on both required pages and returned a nonempty image at `/favicon.ico`. The icon uses the existing Source Sans 3 brand type and approved primary and surface colors. The previous Lighthouse favicon failure remains documented as an observation of the earlier build.
+
+| Command | Closeout result |
+| --- | --- |
+| `npm test` | Exit 0, 122 passed. |
+| `npm run test:presentation` | Exit 0, 6 passed. |
+| `npm run test:db` through the persistent PostgreSQL rerun script | Exit 0, 174 passed on PostgreSQL 16.16. |
+| Production build, typecheck and lint | Exit 0. |
+| Dependency, origin and presentation guards | Exit 0. Checked 170 lockfile entries and the installed tree, 21 mutation checks and seven public copy files. |
+| Official registry npm audit | Exit 0, zero known vulnerabilities returned. |
+| Git worktree and staged diff checks | Exit 0. |
+| Gitleaks 8.30.1 staged scan | Exit 0, no findings. |
+
+All 296 baseline checks were retained. The closeout added five offline checks and one production HTTP check for a total of 302. No tests were skipped.

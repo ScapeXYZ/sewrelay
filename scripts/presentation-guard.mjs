@@ -11,11 +11,10 @@ const publicFiles = [
 ];
 
 const prohibited = [
-  "guaranteed savings",
-  "proven traction",
-  "production ready",
-  "fully autonomous",
-  "independently audited",
+  "autonomous",
+  "live payments",
+  "savings",
+  "customers",
 ];
 
 for (const file of publicFiles) {

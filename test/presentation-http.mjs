@@ -6,7 +6,7 @@ test("public presentation renders without an owner session or database", async t
   await withProduction(undefined, async ({ origin }) => {
     const pages = [
       ["/", [/Quotes you can compare\. Payments you approve\./, /Pilot stage\. No independent pilot was secured\./, /How it works/, /Frequently asked questions/, /https:\/\/github\.com\/ScapeXYZ\/sewrelay/]],
-      ["/evidence", [/No independent transactions exist\./, /synthetic/i]],
+      ["/evidence", [/Pilot stage\. No independent pilot was secured\./, /No independent transactions exist\./, /synthetic/i]],
       ["/agent", [/ERC-8004 identity not registered yet/, /Financial execution is disabled/]],
     ];
     for (const [path, expected] of pages) {
@@ -30,6 +30,12 @@ test("public presentation renders without an owner session or database", async t
         assert.match(html, /NEXT_REDIRECT;replace;\/login;307/);
         assert.doesNotMatch(html, />Saved orders<|>New order<|>No orders yet</);
       }
+    });
+    await t.test("brand favicon is served as an image", async () => {
+      const response = await fetch(origin + "/favicon.ico");
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get("content-type"), /^image\//);
+      assert.ok((await response.arrayBuffer()).byteLength > 0);
     });
   });
 });

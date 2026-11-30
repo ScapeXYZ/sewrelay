@@ -21,7 +21,7 @@ export default function Home() {
           <ButtonLink native href="#workflow">See how it works</ButtonLink>
           <ButtonLink native tone="quiet" href={brand.repository}>View repository</ButtonLink>
         </div>
-        <Banner>Pilot stage. No independent pilot was secured.</Banner>
+        <Banner>{brand.pilotStatus}</Banner>
       </div>
       <aside className={styles.workflowPreview} aria-labelledby="workflow-preview-title">
         <h2 id="workflow-preview-title">One decision trail per order</h2>

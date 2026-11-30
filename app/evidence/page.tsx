@@ -9,7 +9,7 @@ export default function EvidencePage() {
   return <PublicShell page="/evidence">
     <div className={styles.shellHeading}>
       <h1>Evidence</h1>
-      <p className={styles.lead}>No independent pilot was secured.</p>
+      <p className={styles.lead}>{brand.pilotStatus}</p>
     </div>
     <Card aria-labelledby="independent-activity">
       <h2 id="independent-activity">Independent activity</h2>

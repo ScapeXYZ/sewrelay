@@ -1,6 +1,6 @@
 # SewRelay
 
-No independent pilot was secured. The current evidence comes from local engineering tests with synthetic data.
+Pilot stage. No independent pilot was secured. The current evidence comes from local engineering tests with synthetic data.
 
 See the [submission draft](docs/SUBMISSION.md), [presentation verification](docs/PRESENTATION-VERIFICATION.md), [extraction review verification](docs/PHASE-8A-2B.md), [tooling workflow](docs/TOOLING.md) and [implementation tracker](docs/IMPLEMENTATION-TRACKER.md).
 
@@ -28,9 +28,9 @@ Use Node.js 24.14.1, pinned in [.nvmrc](.nvmrc), and the committed npm lockfile.
 
 `npm test` runs offline tests. Build before running `npm run test:db`, which also starts the production build on a temporary loopback port. The database suite writes only synthetic records to a disposable database. On the verification machine, run `powershell.exe -NoProfile -File C:\dev\sewrelay-tools\rerun-postgres.ps1` after building to verify both local roles and run the database suite. The script reads credentials privately. For a fresh installation use the [database prerequisites](docs/PHASE-8A-2B.md#database-rerun).
 
-Presentation verification observed 117 offline, 174 PostgreSQL and 5 public-route checks passing. The origin and financial dependency guards run during verification and builds. The presentation copy guard also runs during production builds. [Commands and observations](docs/PRESENTATION-VERIFICATION.md#acceptance-results)
+Presentation closeout observed 122 offline, 174 PostgreSQL and 6 public-route checks passing. The origin and financial dependency guards run during verification and builds. The presentation copy guard also runs during production builds. [Commands and observations](docs/PRESENTATION-VERIFICATION.md#closeout-verification)
 
-The [submission draft’s market research](docs/SUBMISSION.md#external-market-context) uses published Nigerian MSME and enterprise research for context. That research does not establish adoption or savings for SewRelay.
+The [submission draft’s market research](docs/SUBMISSION.md#external-market-context) uses published Nigerian MSME and enterprise research for context. SewRelay adoption and cost reductions remain unverified.
 
 SewRelay is the provisional name of a production operations agent in validation for [Agents Open for Business](https://www.loops.house/agents-open-for-business).
 
@@ -47,8 +47,8 @@ The intended users are independent small production and procurement businesses. 
 
 ## Hackathon targets and status
 
-- **Primary track** — Textile FX.
-- **Secondary track** — Altana Smart Agentic Wallets.
+- Altana Smart Agentic Wallets is conditional on the December 1 noon eligibility and budget checkpoint.
+- Textile FX is optional after M1. R0 is the conditional registration fallback. No sponsor qualification is claimed.
 - **Target network** — Celo mainnet, chain ID `42220`.
 - **Attribution tag** — `celo_a320d50f98ec`.
 - **Deadline** — December 7, 2026, 09:00 GMT / 10:00 WAT.

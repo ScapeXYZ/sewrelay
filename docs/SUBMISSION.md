@@ -14,9 +14,9 @@ Follow the [README reproduction guide](../README.md) for the production build, d
 
 ## Supported claims and limitations
 
-All demonstration orders, quotations and confirmations are synthetic. The available evidence covers local software behaviour. Commercial jobs, live payments, independent traction and savings remain unverified. There are no independent transactions. ERC-8004 identity remains unregistered.
+All demonstration orders, quotations and confirmations are synthetic. The available evidence covers local software behaviour. Commercial jobs, real settlement, independent traction and cost reductions remain unverified. There are no independent transactions. ERC-8004 identity remains unregistered.
 
-The targeted integrations are Textile FX and Altana on Celo. Authoritative settlement prerequisites remain unresolved, and financial execution is disabled. T00 remains locked pending Altana eligibility determination. T01 onward remains locked.
+Altana is conditional on the December 1 noon eligibility and budget checkpoint. Textile is optional after M1. R0 is the conditional registration fallback. No sponsor qualification is claimed. Settlement prerequisites remain unresolved. Financial execution and all mainnet gates remain locked.
 
 ## External market context
 
