@@ -1,0 +1,418 @@
+[
+  {
+    "at": "2026-11-30T12:41:59.000Z",
+    "endpoint": "https://celo-rpc.publicnode.com",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_chainId",
+      "params": []
+    },
+    "http": 200,
+    "response": {
+      "jsonrpc": "2.0",
+      "result": "0xa4ec",
+      "id": 1
+    }
+  },
+  {
+    "at": "2026-11-30T12:42:00.423Z",
+    "endpoint": "https://relay.altana.network",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "wallet_getCapabilities",
+      "params": [
+        [
+          "0xa4ec"
+        ]
+      ]
+    },
+    "http": 200,
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "result": {
+        "0xa4ec": {
+          "contracts": {
+            "orchestrator": {
+              "address": "0xaf140d0416a994aebb3fa6212b16ce6700f09751",
+              "version": "0.5.5"
+            },
+            "accountImplementation": {
+              "address": "0x4b5d20cd8a3927b500540d9bccddc27385c9fa79",
+              "version": "0.5.10"
+            },
+            "legacyOrchestrators": [],
+            "legacyAccountImplementations": [],
+            "accountProxy": {
+              "address": "0xc0f16888f4198f53892c53af859f673e23f26fa3",
+              "version": null
+            },
+            "simulator": {
+              "address": "0x3f5ccc4ded1325340b93d3711fe2aad14f6d5870",
+              "version": null
+            },
+            "funder": {
+              "address": "0xaf089b4eca94a4b2f51d8f5668cff244f2c6c4bc",
+              "version": null
+            },
+            "escrow": {
+              "address": "0x4a69f626f38f6be29125a05048d1a47cfd0a7ff2",
+              "version": null
+            }
+          },
+          "fees": {
+            "recipient": "0xaf089b4eca94a4b2f51d8f5668cff244f2c6c4bc",
+            "quoteConfig": {
+              "constantRate": null,
+              "gas": {
+                "intentBuffer": 50000,
+                "txBuffer": 0
+              },
+              "ttl": 30,
+              "rateTtl": 300
+            },
+            "tokens": [
+              {
+                "uid": "celo",
+                "address": "0x0000000000000000000000000000000000000000",
+                "decimals": 18,
+                "feeToken": true,
+                "interop": false,
+                "symbol": "CELO",
+                "nativeRate": "0xde0b6b3a7640000"
+              },
+              {
+                "uid": "usat",
+                "address": "0xd2ab3c9a02dbbab236bfec45d1d755df4267f771",
+                "decimals": 6,
+                "feeToken": true,
+                "interop": false,
+                "symbol": "USAT",
+                "nativeRate": "0xef3695ec658cf3b3"
+              },
+              {
+                "uid": "usdc",
+                "address": "0xceba9300f2b948710d2653dd7b07f33a8b32118c",
+                "decimals": 6,
+                "feeToken": true,
+                "interop": false,
+                "symbol": "USDC",
+                "nativeRate": "0xef3695ec658cf3b3"
+              },
+              {
+                "uid": "eurm",
+                "address": "0xd8763cba276a3738e6de85b4b3bf5fded6d6ca73",
+                "decimals": 18,
+                "feeToken": true,
+                "interop": false,
+                "symbol": "EURm",
+                "nativeRate": "0x1058a986075c46a5b"
+              },
+              {
+                "uid": "usdt",
+                "address": "0x48065fbbe25f71c9282ddf5e1cd6d6a887483d5e",
+                "decimals": 6,
+                "feeToken": true,
+                "interop": false,
+                "symbol": "USD₮",
+                "nativeRate": "0xef3695ec658cf3b3"
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "at": "2026-11-30T12:42:01.458Z",
+    "endpoint": "https://celo-rpc.publicnode.com",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 3,
+      "method": "eth_getBlockByNumber",
+      "params": [
+        "latest",
+        false
+      ]
+    },
+    "http": 200,
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 3,
+      "result": {
+        "number": "0x503e6c3",
+        "hash": "0xe3d5bc3ff79080fef3ebe5c86149e9a94bd953d4252e4a714d895e10b199bcf0",
+        "timestamp": "0x6b0d6f19"
+      }
+    }
+  },
+  {
+    "at": "2026-11-30T12:42:01.652Z",
+    "endpoint": "https://celo-rpc.publicnode.com",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 4,
+      "method": "eth_getCode",
+      "params": [
+        "0x83b30935f36d6ccf9B1ec3b5E47F2866b97cd27c",
+        "0x503e6c3"
+      ]
+    },
+    "http": 200,
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 4,
+      "contract": "keystore",
+      "result": {
+        "lengthBytes": 8756,
+        "keccak256": "0xf1eece795a7f13481da78594378dd229a542f43329cf7aa9a9db4999f9d9452b"
+      }
+    }
+  },
+  {
+    "at": "2026-11-30T12:42:01.867Z",
+    "endpoint": "https://celo-rpc.publicnode.com",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 5,
+      "method": "eth_getCode",
+      "params": [
+        "0x47bA5fc2A5b0CcB24BA3fAC9D4B59400eE9fd1D6",
+        "0x503e6c3"
+      ]
+    },
+    "http": 200,
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 5,
+      "contract": "controller",
+      "result": {
+        "lengthBytes": 3609,
+        "keccak256": "0x7808b0ae251b0ac061f59516e678d0e9d7c8657f0fd423788e007dde3e688467"
+      }
+    }
+  },
+  {
+    "at": "2026-11-30T12:42:02.049Z",
+    "endpoint": "https://celo-rpc.publicnode.com",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 6,
+      "method": "eth_getCode",
+      "params": [
+        "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e",
+        "0x503e6c3"
+      ]
+    },
+    "http": 200,
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 6,
+      "contract": "usdt",
+      "result": {
+        "lengthBytes": 2227,
+        "keccak256": "0x4d9be648c5bf39973670d9f8b481d5d0b971e6a2db2deccc6b98cde21c5dd83e"
+      }
+    }
+  },
+  {
+    "at": "2026-11-30T12:42:02.248Z",
+    "endpoint": "https://celo-rpc.publicnode.com",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 7,
+      "method": "eth_getCode",
+      "params": [
+        "0xaf140d0416a994aebb3fa6212b16ce6700f09751",
+        "0x503e6c3"
+      ]
+    },
+    "http": 200,
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 7,
+      "contract": "orchestrator",
+      "result": {
+        "lengthBytes": 9035,
+        "keccak256": "0x3f6ec48f6c8f624db341e3e9f519f8e3e359ebdce692191c4fd9bccd4ae619ef"
+      }
+    }
+  },
+  {
+    "at": "2026-11-30T12:42:02.463Z",
+    "endpoint": "https://celo-rpc.publicnode.com",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 8,
+      "method": "eth_getCode",
+      "params": [
+        "0x4b5d20cd8a3927b500540d9bccddc27385c9fa79",
+        "0x503e6c3"
+      ]
+    },
+    "http": 200,
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 8,
+      "contract": "accountImplementation",
+      "result": {
+        "lengthBytes": 23384,
+        "keccak256": "0x7b48c6ebfe3e6d8cbb9de8eaf8cddfc256fea74a49723fc7c858c0ea7da9cc8c"
+      }
+    }
+  },
+  {
+    "at": "2026-11-30T12:42:02.675Z",
+    "endpoint": "https://celo-rpc.publicnode.com",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 9,
+      "method": "eth_getCode",
+      "params": [
+        "0xc0f16888f4198f53892c53af859f673e23f26fa3",
+        "0x503e6c3"
+      ]
+    },
+    "http": 200,
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 9,
+      "contract": "accountProxy",
+      "result": {
+        "lengthBytes": 496,
+        "keccak256": "0x2f17b34a1c33b5fb9bd06422cec6782b367aa0e0bb09ee3c5263b14f4112a00f"
+      }
+    }
+  },
+  {
+    "at": "2026-11-30T12:42:02.871Z",
+    "endpoint": "https://celo-rpc.publicnode.com",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 10,
+      "method": "eth_getCode",
+      "params": [
+        "0x3f5ccc4ded1325340b93d3711fe2aad14f6d5870",
+        "0x503e6c3"
+      ]
+    },
+    "http": 200,
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 10,
+      "contract": "simulator",
+      "result": {
+        "lengthBytes": 6166,
+        "keccak256": "0x7f0887c9f21380e89cc3f3858d075ae10ab3684f9a244387f3994a25b9d18f82"
+      }
+    }
+  },
+  {
+    "at": "2026-11-30T12:42:03.073Z",
+    "endpoint": "https://celo-rpc.publicnode.com",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 11,
+      "method": "eth_getCode",
+      "params": [
+        "0xaf089b4eca94a4b2f51d8f5668cff244f2c6c4bc",
+        "0x503e6c3"
+      ]
+    },
+    "http": 200,
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 11,
+      "contract": "funder",
+      "result": {
+        "lengthBytes": 4703,
+        "keccak256": "0x1c252c8108e2566d191196f7e5768b840118bc58c01da0c1bf33b80d9f758631"
+      }
+    }
+  },
+  {
+    "at": "2026-11-30T12:42:03.255Z",
+    "endpoint": "https://celo-rpc.publicnode.com",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 12,
+      "method": "eth_getCode",
+      "params": [
+        "0x4a69f626f38f6be29125a05048d1a47cfd0a7ff2",
+        "0x503e6c3"
+      ]
+    },
+    "http": 200,
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 12,
+      "contract": "escrow",
+      "result": {
+        "lengthBytes": 4321,
+        "keccak256": "0xeaa80bb202bec6a1b55b4fc6d1c8be5954e7223969604e780d33863a4ba52cb5"
+      }
+    }
+  },
+  {
+    "at": "2026-11-30T12:42:03.448Z",
+    "endpoint": "https://celo-rpc.publicnode.com",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 13,
+      "method": "eth_call",
+      "params": [
+        {
+          "to": "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e",
+          "data": "0x313ce567"
+        },
+        "0x503e6c3"
+      ]
+    },
+    "http": 200,
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 13,
+      "result": "0x0000000000000000000000000000000000000000000000000000000000000006"
+    }
+  },
+  {
+    "at": "2026-11-30T12:42:03.632Z",
+    "endpoint": "https://celo-rpc.publicnode.com",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 14,
+      "method": "eth_call",
+      "params": [
+        {
+          "to": "0x47bA5fc2A5b0CcB24BA3fAC9D4B59400eE9fd1D6",
+          "data": "0x878c6d97"
+        },
+        "0x503e6c3"
+      ]
+    },
+    "http": 200,
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 14,
+      "result": "0x00000000000000000000000000000000000000000000000077a809f82248bb05"
+    }
+  },
+  {
+    "at": "2026-11-30T12:42:03.811Z",
+    "endpoint": "https://celo-rpc.publicnode.com",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 15,
+      "method": "eth_gasPrice",
+      "params": []
+    },
+    "http": 200,
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 15,
+      "result": "0x2e90fd1240"
+    }
+  }
+]

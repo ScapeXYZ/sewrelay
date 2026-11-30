@@ -58,3 +58,12 @@ Claude approved two qualification paths for Step 9.
 2. **Option B — Redemption.** An official source documents a redemption route for the cNGN the supplier would receive, including eligibility requirements, and an independent supplier confirms they would actually use it.
 
 Neither option has passed.
+
+## M1 authorization and limits
+
+- Claude accepted the Altana eligibility prerequisite for this decision. M1 Step 0 is read-only. Each subsequent step requires individual approval.
+- The total ceilings are **2 CELO** and **0.20 USD₮**. Use official faucets first. Additional purchases require explicit approval. Reserve sufficient funds for revocation before committing to any action.
+- **STOP** if the KeyStore registration fee exceeds **0.5 CELO** or the payment relay fee exceeds **0.05 USD₮**.
+- AI and hosting budgets are separate.
+- This ruling supersedes the previous T00 budget and the R0 fallback. T00, T01 and M2 remain **LOCKED**.
+- Step 0 stopped on November 30, 2026. The Celo KeyStore controller returned **8.622152447932545797 CELO per registration** at block **84,141,763**. This exceeds both the fee threshold and total CELO ceiling. [Step 0 evidence](evidence/m1/step-0/README.md)
