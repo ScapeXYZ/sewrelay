@@ -3,8 +3,8 @@ import type { Pool } from "pg";
 import { requireOwner } from "../foundation.ts";
 import { readOwnerOrder, reviseQuoteForSession, type QuoteDetail } from "../intake.ts";
 import { atomicAmount, displayAmount, isOrderId } from "../intake-input.ts";
-import { liveBinding, liveConfig, livePromptHash } from "./anthropic.ts";
-import { detectsFixtureInjection, quotationFixtureOptions, recordedFixture } from "./provider.ts";
+import { configuredProvider } from "./live-providers.ts";
+import { detectsFixtureInjection, quotationFixtureOptions, recordedFixture, type ValidationAttempt } from "./provider.ts";
 import { prepareRawQuotationInputForSession, processRawQuotationFixtureForSession, readExtractionRunForSession,
   readRawQuotationReviewForSession, recordRawQuotationDecisionForSession, startRawQuotationExtractionForSession } from "./service.ts";
 import { ExtractionReviewError, extractionTransaction } from "./transaction.ts";
@@ -25,7 +25,7 @@ type Run = {id:string; evidenceId:string; rawEvidenceId:string; rawHash:string; 
   status:string; statusReason:string; reason:string|null; outcome:string; details:null|{
     provider:string; preparedInput:string; suggestion:null|{fields:Partial<Record<Field,Claim>>; values:{currency:string;decimals:number}};
     guidance:null|{missing:{field:Field;basis:string}[];draftSupplierMessage:string|null};
-    attemptRecords?:Attempt[];
+    attemptLog?:ValidationAttempt[]; attemptRecords?:Attempt[];
   }};
 type Decision = {field:Field;choice:"accept"|"edit"|"reject";manual_value:string|null;recorded_at:Date};
 
@@ -36,8 +36,8 @@ const short = (form:FormData,key:string) => {
 };
 
 async function consent(db:Database,owner:string) {
-  const {rows:[entry]} = await db.query<{choice:string;version:string;recorded_at:Date}>(
-    "SELECT choice,version,recorded_at FROM sewrelay.extraction_consents WHERE owner_id=$1 ORDER BY id DESC LIMIT 1",[owner]);
+  const {rows:[entry]} = await db.query<{choice:string;version:string;provider:string|null;recorded_at:Date}>(
+    "SELECT choice,version,provider,recorded_at FROM sewrelay.extraction_consents WHERE owner_id=$1 ORDER BY id DESC LIMIT 1",[owner]);
   return entry ?? null;
 }
 
@@ -113,7 +113,7 @@ export async function readExtractionWorkspace(db:Pool,token:unknown,orderId:stri
   )).rows[0]?.recorded_at : undefined;
   return {record,quote,source,consent:consentRecord,run,runs,ambiguity,prepared,decisions,claims,sent,reviewIssue,
     blockedSupplierInput:!run && detectsFixtureInjection(source),
-    preparedLive:prepared?.status==="ready" && prepared.promptHash===livePromptHash, liveAvailable:liveConfig(owner.id)!==null, fixtureOptions:quotationFixtureOptions(quote.source_text ?? "")};
+    preparedProvider:ambiguity?.provider ?? null, liveAvailable:configuredProvider(owner.id)?.provider.id ?? null, fixtureOptions:quotationFixtureOptions(quote.source_text ?? "")};
 }
 
 function dateInput(value:Date) { return value.toISOString().slice(0,16); }
@@ -146,19 +146,22 @@ export async function mutateExtractionForSession(pool:Pool,token:unknown,form:Fo
   let evidenceId = short(form,"Evidence"), runId = short(form,"Run");
   const result = () => ({orderId,quoteId,evidenceId,runId,command});
   if (command==="consent-local" || command==="consent-manual") {
-    const live = command==="consent-local" && short(form,"External provider")==="anthropic";
-    if (live && !liveConfig(owner.id)) stop("Live extraction unavailable. Use manual entry.");
+    const requested = command==="consent-local" ? short(form,"External provider") : "";
+    const active = requested ? configuredProvider(owner.id) : null;
+    if (requested && active?.provider.id!==requested) stop("Live extraction unavailable. Use manual entry.");
+    const live = active?.provider.id;
     await pool.query("INSERT INTO sewrelay.extraction_consents(owner_id,version,choice) VALUES($1,$2,$3)",
-      [owner.id,live ? "anthropic-consent/v1" : consentVersion,live ? "anthropic_live" : command==="consent-local" ? "local_fixture" : "manual_entry"]);
+      [owner.id,live ? live+"-consent/v1" : consentVersion,live ? live+"_live" : command==="consent-local" ? "local_fixture" : "manual_entry"]);
     return result();
   }
   if (command==="start" || command==="span" || command==="run") {
-    const choice = (await consent(pool,owner.id))?.choice;
-    const live = choice==="anthropic_live" && liveConfig(owner.id)!==null;
-    if (!live && choice!=="local_fixture") stop("Record local fixture consent first, or use manual entry.");
+    const saved = await consent(pool,owner.id);
+    const active = configuredProvider(owner.id)?.provider;
+    const live = active && saved?.provider===active.id ? active : null;
+    if (!live && saved?.choice!=="local_fixture") stop("Record local fixture consent first, or use manual entry.");
     if (record.order.state!=="sourcing" || quote.order_revision!==record.order.revision) stop("Use the current sourcing quotation.");
     if (command==="start") {
-      const fixtureId = live ? liveBinding : short(form,"Fixture");
+      const fixtureId = live ? live.binding : short(form,"Fixture");
       if (quote.source_text && detectsFixtureInjection(quote.source_text)) stop("Possible injection in the supplier text. Use manual entry.");
       if (!live && recordedFixture(fixtureId)?.source!==quote.source_text) stop("No matching recorded fixture. Use manual entry.");
       const opened = await startRawQuotationExtractionForSession(pool,token,{orderId,quoteId,expectedRevision:record.order.revision,

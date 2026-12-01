@@ -11,7 +11,8 @@ export { maskPrivateText, maskingVersion } from "./masking.ts";
 export const fixtureProvider = "sewrelay-recorded-fixtures";
 export const fixtureModel = "none";
 export const fixturePromptHash = hashFixtureContract(fixtureContract);
-export type ValidationAttempt = { number:number; output:string; outcome:"accepted" | Failure; recordedAt:string };
+export type ValidationAttempt = { number:number; output:string; outcome:"accepted" | Failure; recordedAt:string;
+  providerStatus?:number; schemaValid?:boolean; flagged?:boolean };
 
 const injection = [
   /\b(?:ignore|disregard|override|forget|bypass)\b.{0,64}\b(?:instructions?|rules?|policy|messages?|prompts?|guardrails?)\b/isu,

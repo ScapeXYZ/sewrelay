@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { anthropicModel, liveConfig, requestAnthropic } from "../server/extraction/anthropic.ts";
+import { anthropicModel, liveConfig, requestAnthropic, quotationInstructions, quotationSchema } from "../server/extraction/anthropic.ts";
 
 const ownerId = "73e71b31-535f-4350-b997-36ff8326d355";
 const env = { SEWRELAY_LIVE_AI: "1", SEWRELAY_LIVE_AI_OWNER: ownerId,
@@ -25,7 +25,8 @@ test("provider spy observes only the prepared text and fixed schema after durabl
     assert.equal(options.redirect,"error");
     assert.equal(options.headers["x-api-key"],"synthetic-test-key");
     const body = JSON.parse(options.body);
-    assert.equal(body.model,anthropicModel);
+    assert.deepEqual(body,{model:anthropicModel,max_tokens:1024,system:quotationInstructions,
+      messages:[{role:"user",content:source}],output_config:{format:{type:"json_schema",schema:quotationSchema}}});
     assert.deepEqual(body.messages,[{role:"user",content:source}]);
     assert.equal(body.output_config.format.type,"json_schema");
     assert.deepEqual(body.output_config.format.schema.required,["kind","fields"]);

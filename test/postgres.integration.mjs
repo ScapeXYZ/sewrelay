@@ -380,12 +380,12 @@ function policyInputs(record, changes = {}) {
   };
 }
 
-async function setupSourcing() {
+async function setupSourcing(session=token) {
   const form = orderForm();
   form.set("Revenue","100");
-  const id = await createOrderForSession(app,token,form);
-  await confirmIntakeForSession(app,token,contextForm(id));
-  return { id, form, read: () => readSourcingForSession(app,token,id) };
+  const id = await createOrderForSession(app,session,form);
+  await confirmIntakeForSession(app,session,contextForm(id));
+  return { id, form, read: () => readSourcingForSession(app,session,id) };
 }
 
 function comparableQuote(id, fields = {}) {
@@ -2153,6 +2153,74 @@ test("live extraction denies other owners, binds prepared text and allows two re
     assert.equal(denied.rows[0].id,null);
     await assert.rejects(app.query("DELETE FROM sewrelay.ai_call_reservations"),{code:"42501"});
     await mutateExtractionForSession(app,token,form("consent-manual"));
+  } finally {
+    globalThis.fetch=transport;
+    for (const [i,key] of keys.entries()) {
+      if (original[i]===undefined) delete process.env[key];
+      else process.env[key]=original[i];
+    }
+  }
+});
+
+
+test("Groq consent is provider-specific and the judge cannot dispatch a live run", async () => {
+  const {mutateExtractionForSession} = await import("../server/extraction/owner-review.ts");
+  const keys = ["SEWRELAY_LIVE_AI","SEWRELAY_LIVE_AI_OWNER","SEWRELAY_LIVE_AI_DAILY_CAP",
+    "SEWRELAY_LIVE_AI_PROVIDER","SEWRELAY_GROQ_API_KEY","SEWRELAY_ANTHROPIC_API_KEY"];
+  const original = keys.map(key => process.env[key]);
+  const transport = globalThis.fetch;
+  const candidate = await setupSourcing();
+  const fixture = recordedFixture("synthetic-one-retry");
+  const {quoteId} = await recordQuoteForSession(app,token,comparableQuote(candidate.id,{"Forwarded quotation":fixture.source}));
+  const judge = await setupSourcing(otherToken);
+  const {quoteId:judgeQuote} = await recordQuoteForSession(app,otherToken,comparableQuote(judge.id,{"Forwarded quotation":fixture.source}));
+  const form = (command,provider,order=candidate.id,quote=quoteId) => {
+    const data = new FormData();
+    for (const [name,value] of Object.entries({Order:order,Quote:quote,Command:command,"External provider":provider})) data.set(name,value);
+    return data;
+  };
+  const request = {orderId:candidate.id,quoteId,expectedRevision:1,expectedQuoteRevision:1,fixtureId:"groq-live"};
+  try {
+    for (const [i,value] of ["1",owners[0],"70","anthropic","offline-placeholder","offline-placeholder"].entries()) process.env[keys[i]]=value;
+    let calls = 0;
+    globalThis.fetch = async (url,options) => {
+      calls++;
+      assert.equal(url,"https://api.groq.com/openai/v1/chat/completions");
+      assert.equal(JSON.parse(options.body).messages[1].content,fixture.source);
+      return Response.json({model:"openai/gpt-oss-120b",usage:{prompt_tokens:500,completion_tokens:300},
+        choices:[{finish_reason:"stop",message:{role:"assistant",content:fixture.responses[1],reasoning:"Private trace sentinel"}}]});
+    };
+    await mutateExtractionForSession(app,token,form("consent-local","anthropic"));
+    process.env.SEWRELAY_LIVE_AI_PROVIDER="groq";
+    await assert.rejects(extractionService.startRawQuotationExtractionForSession(app,token,request),/Live extraction unavailable/);
+    await assert.rejects(mutateExtractionForSession(app,otherToken,form("consent-local","groq",judge.id,judgeQuote)),/Live extraction unavailable/);
+    await assert.rejects(extractionService.startRawQuotationExtractionForSession(app,otherToken,
+      {...request,orderId:judge.id,quoteId:judgeQuote}),/Live extraction unavailable/);
+    await mutateExtractionForSession(app,token,form("consent-local","groq"));
+    const {rows:[consent]} = await app.query(
+      "SELECT provider FROM sewrelay.extraction_consents WHERE owner_id=$1 ORDER BY id DESC LIMIT 1",[owners[0]]);
+    assert.equal(consent.provider,"groq");
+    const {evidenceId} = await extractionService.startRawQuotationExtractionForSession(app,token,request);
+    const prepared = await extractionService.prepareRawQuotationInputForSession(app,token,candidate.id,evidenceId);
+    const submission = {...prepared,orderId:candidate.id,evidenceId};
+    process.env.SEWRELAY_LIVE_AI_PROVIDER="anthropic";
+    await assert.rejects(extractionService.startRawQuotationExtractionForSession(app,token,
+      {...request,fixtureId:"anthropic-live"}),/Live extraction unavailable/);
+    await assert.rejects(extractionService.processRawQuotationFixtureForSession(app,token,submission),/Live extraction unavailable/);
+    assert.equal(calls,0);
+    process.env.SEWRELAY_LIVE_AI_PROVIDER="groq";
+    const run = await extractionService.processRawQuotationFixtureForSession(app,token,submission);
+    assert.equal(run.outcome,"suggested");
+    assert.equal(run.attempts,1);
+    assert.equal(calls,1);
+    const record = await extractionService.readExtractionRunForSession(app,token,candidate.id,run.id);
+    assert.equal(record.status,"current");
+    assert.equal(record.details.provider,"groq");
+    assert.equal(record.details.model,"openai/gpt-oss-120b");
+    assert.equal(record.details.attemptLog[0].schemaValid,true);
+    assert.equal(record.details.attemptLog[0].providerStatus,200);
+    assert.doesNotMatch(JSON.stringify(record),/Private trace sentinel/);
+    await mutateExtractionForSession(app,token,form("consent-manual",""));
   } finally {
     globalThis.fetch=transport;
     for (const [i,key] of keys.entries()) {

@@ -2,6 +2,8 @@
 
 The live adapter is disabled by default. It processes supplier quotation text only. The offline fixture option and manual entry remain available. Existing consent for local fixtures never permits a live request.
 
+For Task 3, see the [Groq synthetic evaluation](groq-extraction.md) and [Claude provider ruling](claude-ai-provider-ruling.md). Builds that include Groq require migration 018 even with live processing disabled.
+
 ## Owner activation gate
 
 1. Verify the pinned model remains available and its direct API rates still match the limits below. Apply migration 017 as the database owner in the authorized environment. Keep the same budget ledger across instance restarts and key rotation.

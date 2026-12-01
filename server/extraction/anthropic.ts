@@ -10,15 +10,15 @@ const contextTokens = 200_000;
 const inputRate = 1;
 const outputRate = 5;
 
-type Config = { key:string; dailyCap:number };
+export type LiveConfig = { key:string; dailyCap:number };
 export type LiveLedger = {
   reserve(cap:number):Promise<string|null>;
   settle(id:string, cost:number):Promise<void>;
 };
 
-export function liveConfig(ownerId:string, env = process.env):Config|null {
+export function liveConfig(ownerId:string, env = process.env, keyName:"SEWRELAY_ANTHROPIC_API_KEY"|"SEWRELAY_GROQ_API_KEY" = "SEWRELAY_ANTHROPIC_API_KEY"):LiveConfig|null {
   const cap = env.SEWRELAY_LIVE_AI_DAILY_CAP ?? "";
-  const key = env.SEWRELAY_ANTHROPIC_API_KEY;
+  const key = env[keyName];
   if (env.SEWRELAY_LIVE_AI !== "1" || ownerId !== env.SEWRELAY_LIVE_AI_OWNER ||
       !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(ownerId) ||
       !/^(?:[1-9]|[1-6][0-9]|70)$/.test(cap) || !key?.trim()) return null;
@@ -35,10 +35,11 @@ const schema = strict({
   kind:{type:"string",enum:["quotation"]},
   fields:strict(Object.fromEntries(fields.map(field=>[field,{$ref:"#/$defs/claim"}]))),
 });
-const responseFormat = {type:"json_schema",schema:{...schema,$defs:{claim}}};
-const system = fixtureContract.instructions + "\nIf any required fact is absent or contradictory, use empty claim text and value rather than guessing.";
+export const quotationSchema = {...schema,$defs:{claim}};
+const responseFormat = {type:"json_schema",schema:quotationSchema};
+export const quotationInstructions = fixtureContract.instructions + "\nIf any required fact is absent or contradictory, use empty claim text and value rather than guessing.";
 export const livePromptHash = createHash("sha256")
-  .update(JSON.stringify([anthropicModel,maxTokens,system,responseFormat])).digest("hex");
+  .update(JSON.stringify([anthropicModel,maxTokens,quotationInstructions,responseFormat])).digest("hex");
 
 export function containsWalletMaterial(text:string) {
   const normalized = text.normalize("NFKC").replace(/[\u200B-\u200F\uFEFF]/gu,"");
@@ -54,7 +55,7 @@ function usageCost(usage:Record<string,unknown>|undefined) {
   return input*inputRate+output*outputRate;
 }
 
-export async function requestAnthropic(config:Config|null, text:string, ledger:LiveLedger, transport=fetch, onDispatch=()=>{}) {
+export async function requestAnthropic(config:LiveConfig|null, text:string, ledger:LiveLedger, transport=fetch, onDispatch=()=>{}) {
   if (!config || !text || text.length>8000 || (detectsFixtureInjection(text) || containsWalletMaterial(text))) return null;
   try {
     const reservation = await ledger.reserve(config.dailyCap);
@@ -63,7 +64,7 @@ export async function requestAnthropic(config:Config|null, text:string, ledger:L
     const response = await transport("https://api.anthropic.com/v1/messages",{
       method:"POST",redirect:"error",signal:AbortSignal.timeout(12_000),
       headers:{"x-api-key":config.key,"anthropic-version":"2023-06-01","content-type":"application/json"},
-      body:JSON.stringify({model:anthropicModel,max_tokens:maxTokens,system,
+      body:JSON.stringify({model:anthropicModel,max_tokens:maxTokens,system:quotationInstructions,
         messages:[{role:"user",content:text}],output_config:{format:responseFormat}}),
     });
     if (!response.ok) return null;

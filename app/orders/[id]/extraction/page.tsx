@@ -70,15 +70,20 @@ export default async function ExtractionPage({params,searchParams}:{
   const fields = {Order:id,Quote:quote.id,Evidence:query.evidence ?? "",Run:run?.id ?? ""};
   const editLink = "/orders/"+id+"/quotation?edit="+quote.id;
   const local = view.consent?.choice==="local_fixture";
-  const live = view.liveAvailable && view.consent?.choice==="anthropic_live";
-  const preparedLive = view.preparedLive;
-  const canRun = preparedLive ? live : local;
+  const providerName = (id:unknown) => id==="groq" ? "Groq" : id==="anthropic" ? "Anthropic" : null;
+  const availableProvider = providerName(view.liveAvailable);
+  const consentProvider = providerName(view.consent?.provider);
+  const live = !!availableProvider && view.consent?.provider===view.liveAvailable;
+  const preparedProvider = providerName(view.preparedProvider);
+  const runProvider = providerName(run?.details?.provider);
+  const canRun = preparedProvider ? live && view.preparedProvider===view.liveAvailable : local;
   const current = run?.status==="current" && record.order.state==="sourcing";
   const canPrepare = record.order.state==="sourcing" && quote.order_revision===record.order.revision;
   const manualAlternative = <ButtonLink href={editLink} tone="quiet">Use manual entry</ButtonLink>;
   const draft = run?.details?.guidance?.draftSupplierMessage;
   const attempts = run?.details?.attemptRecords ?? [];
-  const flagged = attempts.some(attempt=>attempt.grounding.some(claim=>claim.claimOutcome==="possible_injection"));
+  const groqAudit = runProvider==="Groq" ? run?.details?.attemptLog : undefined;
+  const flagged = groqAudit?.some(attempt=>attempt.flagged===true) || attempts.some(attempt=>attempt.grounding.some(claim=>claim.claimOutcome==="possible_injection"));
   if (query.screen==="consent") return <Workspace>
     <nav aria-label="Review links" className={styles.nav}><Link href={href(selection)}>Back to extraction review</Link>{manualAlternative}</nav>
     <h1>Extraction consent</h1>
@@ -87,12 +92,12 @@ export default async function ExtractionPage({params,searchParams}:{
       <Card aria-label="What may be processed"><h2>What may be processed</h2>
         <p>Prepared quotation text can contain costs, availability and dates. Your original quotation stays in private owner evidence. Recognized private information is masked, and ambiguous values wait for your decision.</p>
         <h2>Your choice</h2><p>You can change this choice or use manual entry. You review every suggestion before saving a quotation revision.</p>
-        <h2>External AI disclosure</h2><p>External processing sends only the exact prepared quotation text to Anthropic after a separate consent choice and an explicit run. Use manual entry if the text should stay local.</p>
-        {view.consent ? <Banner>{local ? "Local fixture processing allowed" : view.consent.choice==="anthropic_live" ? "Anthropic processing consent recorded" : "Manual entry selected"}. Recorded {formatTime(view.consent.recorded_at)} · {view.consent.version}</Banner> :
+        <h2>External AI disclosure</h2><p>{availableProvider ? `The third party ${availableProvider} processes the prepared quotation text after masking and your review. Use manual entry to keep the text local.` : "External processing is unavailable."}</p>
+        {view.consent ? <Banner>{local ? "Local fixture processing allowed" : consentProvider ? consentProvider+" processing consent recorded" : "Manual entry selected"}. Recorded {formatTime(view.consent.recorded_at)} · {view.consent.version}</Banner> :
           <Banner>No consent choice recorded. Choose local fixture processing or manual entry below.</Banner>}
         <div className={styles.choices}>
           <ReviewForm button="Allow local fixture processing" fields={{...fields,Command:"consent-local"}} />
-          {view.liveAvailable && <ReviewForm button="Allow Anthropic processing" fields={{...fields,Command:"consent-local","External provider":"anthropic"}} />}
+          {availableProvider && <ReviewForm button={`Allow ${availableProvider} processing`} fields={{...fields,Command:"consent-local","External provider":view.liveAvailable ?? ""}} />}
           <ReviewForm button="Choose manual entry" fields={{...fields,Command:"consent-manual"}} />
         </div>
       </Card>
@@ -109,14 +114,14 @@ export default async function ExtractionPage({params,searchParams}:{
     </nav>
     <h1>Extraction review</h1>
     <p className="status">{quote.reference} · Quotation revision {run?.quoteRevision ?? quote.revision}</p>
-    <p className={styles.intro}>{run?.details?.provider==="anthropic" ? "Anthropic extraction record. Review the outcome and attempt history." : live ? "Anthropic extraction available. Review the prepared text before sending." : "Recorded-fixture provider · Local processing. Nothing has been sent to an external model for this run."}</p>
+    <p className={styles.intro}>{runProvider ? `${runProvider} extraction record. Review the outcome and attempt history.` : live ? `${availableProvider} extraction available. Review the prepared text before sending.` : "Recorded-fixture provider · Local processing. Nothing has been sent to an external model for this run."}</p>
     {query.saved==="save" && <div className={styles.notice}><Banner>Quotation revision saved. This extraction run is now historical.</Banner></div>}
     {run && run.status!=="current" && <div className={styles.notice}><Banner>Superseded run. {supersessionReasons[run.statusReason] ??
       "This run no longer matches the current quotation."} Its evidence and decisions remain readable.</Banner></div>}
     {reviewIssue && <div className={styles.notice} role="alert"><Banner>{reviewIssue==="privacy" ? "Privacy review unavailable." :
       "Extraction run unavailable."} <Link href={href()}>Open current quotation review</Link> or use manual entry.</Banner></div>}
     {blockedSupplierInput && <div className={styles.notice} role="alert"><Banner>Possible injection in the supplier text. Local fixture processing is blocked. Use manual entry.</Banner></div>}
-    {flagged && <div className={styles.notice} role="alert"><Banner>Possible injection in the recorded model output. Review the rejected claim below or use manual entry.</Banner></div>}
+    {flagged && <div className={styles.notice} role="alert"><Banner>{groqAudit ? "Possible injection in the Groq response. Use manual entry." : "Possible injection in the recorded model output. Review the rejected claim below or use manual entry."}</Banner></div>}
     {run && <p><Link href={href()}>Open current quotation review</Link></p>}
     <div className={styles.grid}>
       <Card aria-label="Original quotation source">
@@ -129,7 +134,7 @@ export default async function ExtractionPage({params,searchParams}:{
           <h2>Prepare extraction</h2>
           {!source ? <p>Privacy review needs pasted quotation text. Use manual entry.</p> :
             !canPrepare ? <p>Open the current sourcing quotation to prepare extraction.</p> :
-            live ? <ReviewForm button="Prepare quotation for Anthropic" fields={{...fields,Command:"start"}} /> :
+            live ? <ReviewForm button={`Prepare quotation for ${availableProvider}`} fields={{...fields,Command:"start"}} /> :
             !fixtureOptions.length ? <p>No recorded fixture matches this quotation. Use manual entry.</p> :
             !local ? <p>Choose local processing in <Link href={href({screen:"consent"})}>consent settings</Link> first.</p> :
             <ReviewForm button="Prepare recorded fixture" fields={{...fields,Command:"start"}}>
@@ -145,7 +150,7 @@ export default async function ExtractionPage({params,searchParams}:{
             <h3>{span.kind==="phone" ? "Recognized phone number" : "Ambiguous value"}</h3>
             <PlainSource text={span.value} />
             {span.decision && <p>Recorded choice: {span.decision.choice==="keep_business" ? "Kept" : "Masked"}</p>}
-            {(local || live) && <ReviewForm button="Record privacy choice" fields={{...fields,Command:"span","Raw evidence":ambiguity.rawEvidenceId,
+            {canRun && <ReviewForm button="Record privacy choice" fields={{...fields,Command:"span","Raw evidence":ambiguity.rawEvidenceId,
               "Raw hash":ambiguity.rawHash,"Masking version":ambiguity.maskingVersion,Start:String(span.start),End:String(span.end),
               "Span hash":span.spanHash,"Previous decision":span.decision?.id ?? ""}}>
               <label>Privacy choice<select name="Choice" defaultValue={span.decision?.choice ?? "mask_private"}>
@@ -153,12 +158,12 @@ export default async function ExtractionPage({params,searchParams}:{
                 <option value="keep_business">This is an amount or quantity. Keep it.</option>
               </select></label>
               {span.kind==="phone" && <label className={styles.checkbox}><input type="checkbox" name="External confirmation" value="yes" />
-                <span>To override phone masking, confirm the disclosure: {phoneDisclosure} {live ? "The prepared text may be sent to Anthropic." : "This run is local only."}</span></label>}
+                <span>To override phone masking, confirm the disclosure: {phoneDisclosure} {preparedProvider ? `The prepared text may be sent to ${preparedProvider}.` : "This run is local only."}</span></label>}
             </ReviewForm>}
           </section>)}
           {prepared?.status==="ready" ? <>
             <h3>Exact prepared text</h3><PlainSource text={prepared.text} />
-            {canRun && <ReviewForm button={preparedLive ? "Send prepared text to Anthropic" : "Run local fixture"} fields={{...fields,Command:"run","Raw hash":prepared.rawHash,
+            {canRun && <ReviewForm button={preparedProvider ? `Send prepared text to ${preparedProvider}` : "Run local fixture"} fields={{...fields,Command:"run","Raw hash":prepared.rawHash,
               "Masking version":prepared.maskingVersion,"Prompt hash":prepared.promptHash,"Decision set hash":prepared.decisionSetHash,
               "Prepared input hash":prepared.preparedInputHash}} />}
           </> : <p>Resolve the highlighted values or use manual entry. Processing is on hold.</p>}
@@ -193,15 +198,19 @@ export default async function ExtractionPage({params,searchParams}:{
         </Card>}
         {attempts.length>0 && <Card aria-label="Stored extraction evidence">
           <h2>Stored extraction evidence</h2>
-          {attempts.map(attempt=><section key={attempt.number} className={styles.field}>
+          {attempts.map(attempt=>{
+            const audit = groqAudit?.find(entry=>entry.number===attempt.number);
+            return <section key={attempt.number} className={styles.field}>
             <h3>Attempt {attempt.number}</h3>
+            {audit && <p>Outcome {audit.outcome}. Schema {audit.schemaValid===true ? "valid" : audit.schemaValid===false ? "invalid" : "unavailable"}.
+              {typeof audit.providerStatus==="number" && " HTTP "+audit.providerStatus+"."}</p>}
             {attempt.grounding.filter(claim=>claim.outcome!=="accepted").map(claim=><div key={claim.field+"-"+claim.claimIndex}>
               <p><strong>{reviewFields[claim.field as keyof typeof reviewFields] ?? "Unrecognized field"}:</strong>{" "}
                 {claimReasons[claim.reasonCode ?? ""] ?? "Rejected during validation"}</p>
               {claim.claimText && <PlainSource text={claim.claimText} />}
             </div>)}
-            <details><summary>Recorded model output</summary><PlainSource text={attempt.sanitizedOutput} /></details>
-          </section>)}
+            {!groqAudit && <details><summary>Recorded model output</summary><PlainSource text={attempt.sanitizedOutput} /></details>}
+          </section>;})}
         </Card>}
         {run && <Card aria-label="Missing information and supplier draft">
           {run.details?.guidance && <><h2>Missing information</h2>

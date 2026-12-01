@@ -3,7 +3,9 @@ import type { Pool } from "pg";
 import { requireOwner } from "../foundation.ts";
 import { isOrderId } from "../intake-input.ts";
 import { GroundingError, hasInjectionClaim, missingInformation, verifySuggestion, type GroundingRecord, type Failure, type ExtractionContext } from "./grounding.ts";
-import { anthropicProvider, anthropicModel, liveBinding, liveConfig, livePromptHash, requestAnthropic, containsWalletMaterial } from "./anthropic.ts";
+import { fixtureContract, parseFixtureOutput } from "./contract.ts";
+import { containsWalletMaterial } from "./anthropic.ts";
+import { configuredProvider, liveProviderByBinding, liveProviderById } from "./live-providers.ts";
 import { maskExtractionInput, maskingVersion } from "./masking.ts";
 import { detectsFixtureInjection, fixtureModel, fixturePromptHash, fixtureProvider, recordedFixture,
   runPreparedQuotationFixture, type ValidationAttempt } from "./provider.ts";
@@ -60,11 +62,12 @@ export async function startRawQuotationExtractionForSession(pool:Pool, token:unk
     }
     if (!quote.raw_evidence_id) return {status:"manual_fallback",reason:"raw_evidence_required",attempts:0} as const;
     const raw = verifiedRaw(quote);
-    if ((request.fixtureId!==liveBinding && recordedFixture(request.fixtureId)?.kind !== "quotation") || raw.length>8000) {
+    const live = liveProviderByBinding(request.fixtureId);
+    if ((!live && recordedFixture(request.fixtureId)?.kind !== "quotation") || raw.length>8000) {
       return {status:"manual_fallback",reason:"unknown_fixture",attempts:0} as const;
     }
-    if (detectsFixtureInjection(raw) || (request.fixtureId===liveBinding && containsWalletMaterial(raw))) return {status:"manual_fallback",reason:"injection_detected",attempts:0} as const;
-    if (request.fixtureId===liveBinding && !await allowLive(db,owner.id)) throw new Error("Live extraction unavailable");
+    if (detectsFixtureInjection(raw) || (live && containsWalletMaterial(raw))) return {status:"manual_fallback",reason:"injection_detected",attempts:0} as const;
+    if (live && !await allowLive(db,owner.id,live.id)) throw new Error("Live extraction unavailable");
     const masked = maskExtractionInput(raw);
     const maskedHash = hash(masked.text);
     const key = [...scope,quote.order_revision,quote.quote_revision,request.fixtureId,maskingVersion];
@@ -91,15 +94,15 @@ export async function startRawQuotationExtractionForSession(pool:Pool, token:unk
 }
 
 
-async function allowLive(db:Database,ownerId:string) {
-  const config = liveConfig(ownerId);
-  if (!config) return null;
-  const {rows:[choice]} = await db.query<{choice:string}>(
-    "SELECT choice FROM sewrelay.extraction_consents WHERE owner_id=$1 ORDER BY id DESC LIMIT 1",[ownerId]);
-  return choice?.choice==="anthropic_live" ? config : null;
+async function allowLive(db:Database,ownerId:string,providerId:string) {
+  const active = configuredProvider(ownerId);
+  if (active?.provider.id!==providerId) return null;
+  const {rows:[choice]} = await db.query<{provider:string|null}>(
+    "SELECT provider FROM sewrelay.extraction_consents WHERE owner_id=$1 ORDER BY id DESC LIMIT 1",[ownerId]);
+  return choice?.provider===providerId ? active : null;
 }
 
-async function runLive(pool:Pool,db:Database,ownerId:string,runKey:string,text:string,context:ExtractionContext,
+async function runLive(pool:Pool,db:Database,ownerId:string,providerId:string,runKey:string,text:string,context:ExtractionContext,
   record:(attempt:ValidationAttempt)=>void,ground:(number:number,rows:GroundingRecord[])=>void) {
   let attempts = 0;
   let reason:Failure = "provider_exhausted";
@@ -114,17 +117,38 @@ async function runLive(pool:Pool,db:Database,ownerId:string,runKey:string,text:s
   };
   while (attempts<2) {
     const previously = attempts;
-    const response = await requestAnthropic(await allowLive(db,ownerId),text,ledger,fetch,()=>{attempts++;});
+    let providerStatus:number|undefined;
+    let schemaValid:boolean|undefined;
+    let flagged = false;
+    const audit = (outcome:ValidationAttempt["outcome"]) => record({
+      number:attempts,output:"",outcome,recordedAt:new Date().toISOString(),
+      ...(providerId==="groq" ? {flagged,
+        ...(providerStatus===undefined ? {} : {providerStatus}),
+        ...(schemaValid===undefined ? {} : {schemaValid}),
+      } : {}),
+    });
+    const active = await allowLive(db,ownerId,providerId);
+    const response = active ? await active.provider.request(active.config,text,ledger,fetch,()=>{attempts++;},status=>{providerStatus=status;}) : null;
     if (previously===attempts) break;
     let output:unknown;
     let parsed = false;
     try {
       if (response===null) throw new GroundingError("provider_exhausted");
+      if (providerId==="groq") schemaValid = false;
       output = JSON.parse(response);
       parsed = true;
-      if (hasInjectionClaim(output,detectsFixtureInjection)) throw new GroundingError("ungrounded_value");
+      flagged = hasInjectionClaim(output,detectsFixtureInjection);
+      if (providerId==="groq") {
+        try {
+          parseFixtureOutput(fixtureContract,"quotation",output);
+          schemaValid = true;
+        } catch {
+          if (!flagged) throw new GroundingError("schema_invalid");
+        }
+      }
+      if (flagged) throw new GroundingError("ungrounded_value");
       const suggestion = verifySuggestion("quotation",text,output,context);
-      record({number:attempts,output:"",outcome:"accepted",recordedAt:new Date().toISOString()});
+      audit("accepted");
       ground(attempts,Object.entries(suggestion.fields).map(([field,claim],index) => ({
         field,claimIndex:index+1,outcome:"accepted",claimOutcome:"accepted",reasonCode:"exact_source_match",
         start:claim.start,end:claim.end,sourceText:claim.text,claimText:null,
@@ -132,8 +156,8 @@ async function runLive(pool:Pool,db:Database,ownerId:string,runKey:string,text:s
       return {status:"suggested" as const,attempts,suggestion};
     } catch (error) {
       reason = error instanceof GroundingError ? error.code : parsed ? "schema_invalid" : "invalid_json";
-      record({number:attempts,output:"",outcome:reason,recordedAt:new Date().toISOString()});
-      if (response===null) break;
+      audit(reason);
+      if (response===null || (providerId==="groq" && flagged)) break;
     }
   }
   const guidance = missingInformation("quotation",text);
@@ -187,7 +211,8 @@ export async function readRawQuotationReviewForSession(db:Database, token:unknow
     const review = await load(db,owner.id,orderId,evidenceId);
     if (!review) return null;
     return {rawText:review.rawText,rawEvidenceId:review.binding.raw_evidence_id,rawHash:review.binding.raw_hash,
-      maskingVersion:review.binding.masking_version,spans:review.spans};
+      maskingVersion:review.binding.masking_version,spans:review.spans,
+      provider:liveProviderByBinding(review.binding.fixture_id)?.id ?? null};
   } catch (error) {
     throw safeExtractionError(error);
   }
@@ -238,7 +263,7 @@ function prepare(review:NonNullable<Awaited<ReturnType<typeof load>>>):
   const effective = review.decisions.map(d => [d.start,d.end,d.spanHash,d.choice,d.id,d.externalAiConfirmation]);
   const decisionSetHash = hashDecisionSet(effective);
   return {status:"ready" as const,text,decisionSetHash,preparedInputHash:hash(text),rawHash:review.binding.raw_hash,
-    maskingVersion:review.binding.masking_version,promptHash:review.binding.fixture_id===liveBinding ? livePromptHash : fixturePromptHash};
+    maskingVersion:review.binding.masking_version,promptHash:liveProviderByBinding(review.binding.fixture_id)?.promptHash ?? fixturePromptHash};
 }
 
 export async function prepareRawQuotationInputForSession(pool:Pool, token:unknown, orderId:string, evidenceId:string) {
@@ -258,8 +283,8 @@ export async function processRawQuotationFixtureForSession(pool:Pool, token:unkn
     await lockOrder(db,owner.id,request.orderId);
     const review = await load(db,owner.id,request.orderId,request.evidenceId);
     if (!review) throw new Error("Review unavailable");
-    const live = review.binding.fixture_id===liveBinding;
-    if (live && !await allowLive(db,owner.id)) throw new Error("Live extraction unavailable");
+    const live = liveProviderByBinding(review.binding.fixture_id);
+    if (live && !await allowLive(db,owner.id,live.id)) throw new Error("Live extraction unavailable");
     const prepared = prepare(review);
     if (prepared.status==="held") return {...prepared,attempts:0};
     const {text,status:_,...integrity} = prepared;
@@ -279,10 +304,10 @@ export async function processRawQuotationFixtureForSession(pool:Pool, token:unkn
       recipientReference:quote.recipient_reference,sourceReference:request.evidenceId};
     const record = (attempt:ValidationAttempt) => attemptLog.push(attempt);
     const ground = (number:number,rows:GroundingRecord[]) => grounding.set(number,rows);
-    const result = live ? await runLive(pool,db,owner.id,hash(JSON.stringify(key)),text,context,record,ground) :
+    const result = live ? await runLive(pool,db,owner.id,live.id,hash(JSON.stringify(key)),text,context,record,ground) :
       runPreparedQuotationFixture(binding.fixture_id,rawText,text,context,record,ground).result;
-    const provider = live ? anthropicProvider : fixtureProvider;
-    const model = live ? anthropicModel : fixtureModel;
+    const provider = live?.id ?? fixtureProvider;
+    const model = live?.model ?? fixtureModel;
     const reason = result.status==="manual_fallback" ? result.reason : null;
     const {rows:[saved]} = await db.query<{id:string}>(
       `INSERT INTO sewrelay.extraction_raw_runs(owner_id,evidence_id,decision_set_hash,prepared_input_hash,prompt_hash,
@@ -373,7 +398,7 @@ export async function readExtractionRunForSession(db:Database, token:unknown, or
     else if (!currentQuote) statusReason = "quotation_revision_changed";
     else if (hashDecisionSet(effectiveDecisions)!==record.decisionSetHash) statusReason = "decision_set_changed";
     else if (record.maskingVersion!==maskingVersion) statusReason = "masking_version_changed";
-    else if (record.promptHash!==(record.details?.provider===anthropicProvider ? livePromptHash : fixturePromptHash)) statusReason = "prompt_hash_changed";
+    else if (record.promptHash!==(liveProviderById(record.details?.provider)?.promptHash ?? fixturePromptHash)) statusReason = "prompt_hash_changed";
     return {...record,status:statusReason==="unchanged" ? "current" : "superseded",statusReason};
   } catch (error) {
     throw safeExtractionError(error);
