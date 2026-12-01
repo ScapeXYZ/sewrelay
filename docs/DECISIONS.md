@@ -76,3 +76,11 @@ Neither option has passed.
 - The owner reports ChatGPT verified approximately **$0.0584 per CELO** on November 30. This is a planning input. Actual acquisition, fees and spend must fit all three ceilings. Official faucets remain first and additional purchases still require explicit approval. [CoinGecko](https://www.coingecko.com/en/coins/celo) · [CoinMarketCap](https://coinmarketcap.com/currencies/celo/)
 - The historical 8.622152447932545797 CELO fee is below the revised per-registration threshold. A fresh quote and a verified reserve remain necessary before any execution approval.
 - R0 preparation is authorized for a draft agent card and unsigned registration simulation. The December 2, 12:00 WAT checkpoint remains conditional. No signing, `createWallet`, registration, funding or other financial action is approved here. T00, T01 and M2 remain **LOCKED**.
+
+## December 1 execution ruling
+
+- Render is the approved primary host. The friend's VPS is parked. Never stop, replace, upgrade, delete, restart or interfere with any existing service on that VPS.
+- Preserve deployment isolation. SewRelay uses its own service runtime, database, credentials and configuration. Keep application and database-owner roles separate. Keep signing material owner-local and outside hosted application environments.
+- Claude approved the public landing page as the first production frontend increment. Stop after local verification for independent review before the authenticated workspace increment. Deployment, financial execution and backend authorization changes are outside this approval.
+- Acquisition and testing ceilings are 20 CELO, 1 USDT and US$5 total. Use official faucets first. Stop above 10 CELO per registration or 0.05 USDT for a payment relay fee. The conditional R0 cap is 0.1 CELO and requires a separate ruling.
+- Owner-local provisioning is blocked pending an enforceable quote and a decision on the extra chain authorization. Its fee cap is 0.10 USDT. Keep at least 0.50 CELO after any grant and protect at least 0.30 USDT until revocation. The revocation fee cap is 0.25 USDT. The registered-session cap is 0.20 USDT with expiry at most 24 hours. Each real action needs individual owner approval. T00, T01 and M2 remain locked.

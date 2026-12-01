@@ -21,3 +21,11 @@
 - Never claim an independent security audit unless one occurred.
 - Do not integrate additional sponsors without product justification and approval.
 - Treat previous winners as quality references, not code to copy.
+
+## December 1 execution ruling
+
+- Render is the approved primary host. The friend's VPS is parked. Never stop, replace, upgrade, delete, restart or interfere with any existing service on that VPS.
+- Preserve deployment isolation. SewRelay uses its own service runtime, database, credentials and configuration. Keep application and database-owner roles separate. Keep signing material owner-local and outside hosted application environments.
+- Claude approved the public landing page as the first production frontend increment. Stop after local verification for independent review before the authenticated workspace increment. Deployment, financial execution and backend authorization changes are outside this approval.
+- Acquisition and testing ceilings are 20 CELO, 1 USDT and US$5 total. Use official faucets first. Stop above 10 CELO per registration or 0.05 USDT for a payment relay fee. The conditional R0 cap is 0.1 CELO and requires a separate ruling.
+- Owner-local provisioning is blocked pending an enforceable quote and a decision on the extra chain authorization. Its fee cap is 0.10 USDT. Keep at least 0.50 CELO after any grant and protect at least 0.30 USDT until revocation. The revocation fee cap is 0.25 USDT. The registered-session cap is 0.20 USDT with expiry at most 24 hours. Each real action needs individual owner approval. T00, T01 and M2 remain locked.

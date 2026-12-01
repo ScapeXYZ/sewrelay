@@ -1,85 +1,72 @@
-import { brand } from "./brand";
+﻿import { brand } from "./brand";
 import { PublicShell } from "./presentation/shell";
-import styles from "./presentation/presentation.module.css";
-import { Banner, ButtonLink, Card } from "./ui/components";
+import { ButtonLink, Card } from "./ui/components";
+import styles from "./landing.module.css";
 
 const steps = [
-  ["Capture the job", "Record what the customer needs, when it is due, and the quotes you receive from suppliers."],
-  ["Compare the quotes", "Review the cost, availability and deadline side by side. Check estimated margin against the limits you set."],
-  ["Confirm a sourcing plan", "Choose a quote and record your decision against its current revision. This does not move money."],
+  ["Capture requirements", "Record an order and supplier quotes."],
+  ["Check cost and policy", "Review lead time, margin and spending limits."],
+  ["Confirm the sourcing plan", "The owner reviews and confirms the selected plan. No money moves."],
 ];
 
 export default function Home() {
   return <PublicShell page="/">
     <section className={styles.hero} aria-labelledby="landing-title">
-      <div>
-        <p className={styles.eyebrow}>For small makers and procurement teams</p>
-        <h1 id="landing-title">Choose a supplier before you commit to the cost.</h1>
+      <div className={styles.intro}>
+        <p className={styles.eyebrow}>Procurement / human approval</p>
+        <h1 id="landing-title">Choose a supplier with confidence.</h1>
         <p className={styles.tagline}>{brand.tagline}</p>
-        <p className={styles.lead}>Bring order requirements, competing quotes and spending checks into one owner-controlled workspace.</p>
-        <div className={styles.actions}>
-          <ButtonLink native href="#workflow">See how it works</ButtonLink>
-          <ButtonLink native tone="quiet" href={brand.repository}>View repository</ButtonLink>
+        <p className={styles.lead}>Turn supplier quotes into a clear sourcing decision. Compare costs, check your rules, and confirm the plan before money moves.</p>
+        <div className={styles.action}>
+          <ButtonLink native href="/orders">Open owner workspace</ButtonLink>
         </div>
-        <Banner>{brand.pilotStatus}</Banner>
+        <p className={styles.pilot}>{brand.pilotStatus}</p>
       </div>
-      <aside className={styles.workflowPreview} aria-labelledby="workflow-preview-title">
-        <h2 id="workflow-preview-title">One decision trail per order</h2>
-        <ol>
-          <li>Order requirements</li>
-          <li>Supplier quotations</li>
-          <li>Margin and spending checks</li>
-          <li>Owner sourcing confirmation</li>
+      <Card className={styles.preview} aria-labelledby="workflow-title">
+        <p className={styles.eyebrow}>How it works</p>
+        <h2 id="workflow-title">Compare supplier quotations</h2>
+        <p className={styles.caption}>Illustrative example of the workflow</p>
+        <ol className={styles.steps} role="list">
+          {steps.map(([title, description], index) => <li key={title}>
+            <span className={styles.stepNumber} aria-hidden="true">0{index + 1}</span>
+            <div>
+              <h3>{title}</h3>
+              <p>{description}</p>
+            </div>
+          </li>)}
         </ol>
-      </aside>
-    </section>
-    <section className={styles.section} id="workflow" aria-labelledby="workflow-title">
-      <h2 id="workflow-title">How it works</h2>
-      <ol className={styles.steps}>
-        {steps.map(([title, detail]) => <li key={title}>
-          <Card>
-            <h3>{title}</h3>
-            <p>{detail}</p>
-          </Card>
-        </li>)}
-      </ol>
+        <p className={styles.execution}>Financial execution is disabled.</p>
+      </Card>
     </section>
 
-    <section className={styles.section} aria-labelledby="agent-role">
-      <h2 id="agent-role">The agent’s role</h2>
-      <div className={styles.pair}>
-        <Card aria-labelledby="does">
-          <h3 id="does">What it does today</h3>
-          <p>With consent, local recorded fixtures can suggest quotation fields and draft a clarification message. The owner reviews every suggestion and chooses what to save.</p>
+    <section className={styles.controls} aria-labelledby="controls-title">
+      <h2 id="controls-title">Built for careful sourcing decisions</h2>
+      <div className={styles.cards}>
+        <Card>
+          <h3>Owner stays in control</h3>
+          <p>Review and explicitly confirm each sourcing decision.</p>
         </Card>
-        <Card aria-labelledby="never">
-          <h3 id="never">What it never does</h3>
-          <p>The agent never holds private keys, sends supplier messages, or spends on its own. External model processing and financial execution are disabled.</p>
+        <Card>
+          <h3>Clear spending rules</h3>
+          <p>Check deterministic limits and margin before committing.</p>
         </Card>
-      </div>
-    </section>
-
-    <section className={styles.section} aria-labelledby="safeguards">
-      <h2 id="safeguards">Custody and spending limits</h2>
-      <div className={styles.pair}>
-        <Card aria-labelledby="implemented">
-          <h3 id="implemented">Implemented in the workspace</h3>
-          <p>Deterministic checks apply owner-set margin and spending limits to a proposed plan. The owner confirms a specific version of the order, quote, recipient and policy. That confirmation records a sourcing decision only.</p>
-        </Card>
-        <Card aria-labelledby="planned">
-          <h3 id="planned">Planned for payments</h3>
-          <p>The proposed setup keeps wallet custody with the owner. Restricted execution, verified payment terms, and explicit human approval for every real payment are required before a future payment flow can be enabled.</p>
+        <Card>
+          <h3>Traceable records</h3>
+          <p>Inspect the sourcing record and current integration status.</p>
+          <a href="/evidence">View evidence</a>
         </Card>
       </div>
-    </section>
-
-    <section className={styles.section} aria-labelledby="faq">
-      <h2 id="faq">Frequently asked questions</h2>
-      <div className={styles.faq}>
-        <details><summary>Who is SewRelay for?</summary><p>Small production and procurement businesses comparing suppliers for a real job. The workspace currently runs locally with synthetic demonstration data.</p></details>
-        <details><summary>Can I pay a supplier through SewRelay today?</summary><p>Financial execution is disabled. The current workflow ends with an owner’s sourcing confirmation.</p></details>
-        <details><summary>Where can I check the project’s progress?</summary><p><a href="/evidence">See the evidence page</a> for the status of independent activity, or <a href={brand.repository}>read the repository</a> for reproducible local checks.</p></details>
-      </div>
+      <details className={styles.faq}>
+        <summary>Frequently asked questions</summary>
+        <dl>
+          <dt>Who is SewRelay for?</dt>
+          <dd>Small production and procurement teams that need to compare suppliers for a job.</dd>
+          <dt>What does the agent do today?</dt>
+          <dd>With consent, local recorded fixtures can suggest quotation fields and draft a clarification. The owner reviews the suggestions before saving. External model processing is disabled.</dd>
+          <dt>Can I send a supplier payment today?</dt>
+          <dd>The current workflow ends with the owner's sourcing confirmation against the current order, quote, recipient and policy.</dd>
+        </dl>
+      </details>
     </section>
   </PublicShell>;
 }

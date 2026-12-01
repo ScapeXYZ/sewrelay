@@ -1,0 +1,68 @@
+﻿.hero {
+  display: grid;
+  gap: clamp(24px, 5vw, 64px);
+  align-items: start;
+}
+
+.intro { padding-block: var(--space-1); }
+.hero h1 {
+  margin: var(--space-4) 0 var(--space-3);
+  color: var(--primary);
+  font-size: clamp(2.5rem, 4.5vw, 3.75rem);
+  letter-spacing: -.035em;
+  line-height: 1.05;
+  text-wrap: balance;
+}
+
+.eyebrow {
+  margin: 0;
+  color: var(--accent);
+  font-size: var(--text-small);
+  font-weight: 700;
+  letter-spacing: .055em;
+  text-transform: uppercase;
+}
+
+.tagline { margin: 0 0 var(--space-3); font-size: clamp(1.25rem, 2vw, 1.5rem); font-weight: 650; }
+.lead { max-width: 50ch; margin: 0; color: var(--muted); font-size: var(--text-medium); line-height: 1.45; }
+.action { margin-top: clamp(24px, 4vw, 44px); }
+.action a { min-height: 47px; padding-inline: 20px; }
+.pilot { margin: var(--space-4) 0 0; color: var(--muted); }
+
+.preview h2, .controls > h2 { color: var(--primary); line-height: 1.12; }
+.preview h2 { margin: var(--space-3) 0 var(--space-1); font-size: 1.75rem; }
+.preview .caption { margin: 0; color: var(--muted); }
+.steps { list-style: none; margin: var(--space-6) 0 0; padding: 0; }
+.steps > li {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  gap: var(--space-4);
+  padding: var(--space-4) 0;
+  border-top: 1px solid var(--border);
+}
+
+.stepNumber { color: var(--accent); font-size: var(--text-large); font-weight: 700; white-space: nowrap; }
+.steps h3, .cards h3 { margin: 0 0 var(--space-1); font-size: var(--text-medium); }
+.steps p, .cards p { margin: 0; color: var(--muted); line-height: 1.45; }
+.preview .execution { margin: var(--space-2) 0 0; color: var(--muted); font-weight: 650; }
+
+.controls { margin-top: var(--space-12); }
+.controls > h2 { margin: 0 0 var(--space-4); font-size: var(--text-title); }
+.cards { display: grid; gap: var(--space-4); }
+.cards h3 { color: var(--primary); }
+.cards a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 650; }
+
+.faq { margin-top: var(--space-6); border-top: 1px solid var(--border); }
+.faq summary { font-weight: 650; }
+.faq dt { font-weight: 650; }
+.faq dd { margin: var(--space-1) 0 var(--space-4); color: var(--muted); }
+
+@media (min-width: 720px) {
+  .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .action a { transition: background-color 150ms ease; }
+}
+.action a:hover { background-color: var(--ink); }

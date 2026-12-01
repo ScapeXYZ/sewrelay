@@ -110,3 +110,9 @@ The review date records when each URL was checked. A reviewed landing page suppo
 - Can Altana enforce the intended spend boundaries while SewRelay keeps keys and arbitrary calldata outside the agent?
 - How should approved transactions apply ERC-8021 attribution exactly once, and which supported ERC-8004 registration path meets the hackathon requirements?
 - What does Loops display for this repository's association and attribution?
+
+## December 1 landing increment
+
+- [Approved Figma landing frame](https://www.figma.com/design/MRWQMd3GrHIBDRUM9EUiUP?node-id=1-20). The frame supplies the layout, green and cream palette, Source Sans 3 typography, workflow preview and control cards. The file contains a desktop landing frame and no mobile landing frame.
+- [Next.js CSS Modules](https://nextjs.org/docs/app/getting-started/css#css-modules) and [local font optimization](https://nextjs.org/docs/app/getting-started/fonts#local-fonts). Reviewed for pinned Next.js 16.4.6 and checked against the installed CSS implementation and existing local font setup.
+- The project brief mentions a selected MotionSites reference without identifying the specific example. Source Sans 3 remains self-hosted for the entire landing page.
