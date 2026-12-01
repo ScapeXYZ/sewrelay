@@ -3,8 +3,9 @@ import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import { requireOwner } from "../foundation.ts";
 import { isOrderId } from "../intake-input.ts";
-import { GroundingError, hasInjectionClaim, missingInformation, verifySuggestion, type GroundingRecord, type Failure, type ExtractionContext } from "./grounding.ts";
-import { fixtureContract, parseFixtureOutput } from "./contract.ts";
+import { GroundingError, hasInjectionClaim, LiveQuotationGroundingError, missingInformation, verifyLiveQuotationText, verifySuggestion,
+  type GroundingRecord, type Failure, type ExtractionContext } from "./grounding.ts";
+import { fixtureContract, parseFixtureOutput, parseLiveQuotationText, quotationRoles } from "./contract.ts";
 import { containsWalletMaterial } from "./anthropic.ts";
 import { configuredProvider, liveProviderByBinding, liveProviderById } from "./live-providers.ts";
 import { maskExtractionInput, maskingVersion } from "./masking.ts";
@@ -122,21 +123,27 @@ async function runLive(pool:Pool,db:Database,ownerId:string,providerId:string,ru
     const previously = attempts;
     let providerStatus:number|undefined;
     let schemaValid:boolean|undefined;
+    let usage:ValidationAttempt["usage"];
     const inspectSchema = providerId==="groq" || providerId==="openai";
     let diagnostic:ValidationAttempt["diagnostic"];
+    let field:ValidationAttempt["field"];
     let flagged = false;
     const audit = (outcome:ValidationAttempt["outcome"]) => record({
       number:attempts,output:"",outcome,recordedAt:new Date().toISOString(),
       ...(inspectSchema ? {flagged,
+        ...(usage===undefined ? {} : {usage}),
+        ...(field===undefined ? {} : {field}),
         ...(diagnostic===undefined ? {} : {diagnostic}),
         ...(providerStatus===undefined ? {} : {providerStatus}),
         ...(schemaValid===undefined ? {} : {schemaValid}),
       } : {}),
     });
     const active = await allowLive(db,ownerId,providerId);
-    const response = active ? await active.provider.request(active.config,text,ledger,fetch,()=>{attempts++;},status=>{providerStatus=status;}) : null;
+    const response = active ? await active.provider.request(active.config,text,ledger,fetch,
+      ()=>{attempts++;},status=>{providerStatus=status;},value=>{usage=value;}) : null;
     if (previously===attempts) break;
     let output:unknown;
+    let liveText:ReturnType<typeof parseLiveQuotationText>|undefined;
     let parsed = false;
     try {
       if (response===null) throw new GroundingError("provider_exhausted");
@@ -146,11 +153,13 @@ async function runLive(pool:Pool,db:Database,ownerId:string,providerId:string,ru
       flagged = hasInjectionClaim(output,detectsFixtureInjection);
       if (inspectSchema) {
         try {
-          parseFixtureOutput(fixtureContract,"quotation",output);
+          if (providerId==="openai") liveText = parseLiveQuotationText(output);
+          else parseFixtureOutput(fixtureContract,"quotation",output);
           schemaValid = true;
         } catch (error) {
           if (providerId==="openai") {
             const issue = error instanceof ValidationError ? error.problem : "";
+            if (error instanceof ValidationError) field = quotationRoles.find(role=>error.path===`suggestion.fields.${role}`);
             diagnostic = issue==="required data field" ? "schema_missing_field" :
               issue==="unexpected field" ? "schema_extra_field" : "schema_invalid_shape";
           }
@@ -158,7 +167,7 @@ async function runLive(pool:Pool,db:Database,ownerId:string,providerId:string,ru
         }
       }
       if (flagged) throw new GroundingError("ungrounded_value");
-      const suggestion = verifySuggestion("quotation",text,output,context);
+      const suggestion = liveText ? verifyLiveQuotationText(text,liveText,context) : verifySuggestion("quotation",text,output,context);
       audit("accepted");
       ground(attempts,Object.entries(suggestion.fields).map(([field,claim],index) => ({
         field,claimIndex:index+1,outcome:"accepted",claimOutcome:"accepted",reasonCode:"exact_source_match",
@@ -168,6 +177,10 @@ async function runLive(pool:Pool,db:Database,ownerId:string,providerId:string,ru
     } catch (error) {
       reason = error instanceof GroundingError ? error.code : parsed ? "schema_invalid" : "invalid_json";
       if (providerId==="openai" && flagged) diagnostic = "injection_flag";
+      else if (providerId==="openai" && error instanceof LiveQuotationGroundingError) {
+        field = error.field;
+        diagnostic = error.category;
+      }
       else if (providerId==="openai" && schemaValid) diagnostic = "grounding_rejected";
       audit(reason);
       if (response===null || (inspectSchema && flagged)) break;

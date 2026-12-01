@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { containsWalletMaterial, quotationInstructions, quotationSchema, type LiveConfig, type LiveLedger } from "./anthropic.ts";
+import { containsWalletMaterial, type LiveConfig, type LiveLedger } from "./anthropic.ts";
+import { liveQuotationTextInstructions, liveQuotationTextSchema, liveQuotationTextVersion } from "./contract.ts";
 import { detectsFixtureInjection } from "./provider.ts";
 
 export const openaiModel = "gpt-6-luna";
@@ -7,12 +8,14 @@ const contextTokens = 1_050_000;
 const maxTokens = 4096;
 const settings = {
   model:openaiModel,store:false,service_tier:"default",reasoning_effort:"none",max_completion_tokens:maxTokens,
-  response_format:{type:"json_schema",json_schema:{name:"quotation",strict:true,schema:quotationSchema}},
+  response_format:{type:"json_schema",json_schema:{name:liveQuotationTextVersion,strict:true,schema:liveQuotationTextSchema}},
 };
-export const openaiPromptHash = createHash("sha256").update(JSON.stringify([settings,quotationInstructions])).digest("hex");
+export const openaiPromptHash = createHash("sha256").update(JSON.stringify([settings,liveQuotationTextInstructions])).digest("hex");
+
+export type OpenAIUsage = { promptTokens:number; completionTokens:number; cacheWriteTokens:number; ledgerMicrousd:number };
 
 export async function requestOpenAI(config:LiveConfig|null,text:string,ledger:LiveLedger,transport=fetch,
-  onDispatch=()=>{},onStatus:(status:number)=>void=()=>{}) {
+  onDispatch=()=>{},onStatus:(status:number)=>void=()=>{},onUsage:(usage:OpenAIUsage)=>void=()=>{}) {
   if (!config || !text || text.length>8000 || detectsFixtureInjection(text) || containsWalletMaterial(text)) return null;
   try {
     const reservation = await ledger.reserve(config.dailyCap);
@@ -22,7 +25,7 @@ export async function requestOpenAI(config:LiveConfig|null,text:string,ledger:Li
       method:"POST",redirect:"error",signal:AbortSignal.timeout(12_000),
       headers:{authorization:`Bearer ${config.key}`,"content-type":"application/json"},
       body:JSON.stringify({...settings,messages:[
-        {role:"developer",content:quotationInstructions},{role:"user",content:text},
+        {role:"developer",content:liveQuotationTextInstructions},{role:"user",content:text},
       ]}),
     });
     onStatus(response.status);
@@ -40,7 +43,9 @@ export async function requestOpenAI(config:LiveConfig|null,text:string,ledger:Li
     const longContext = input>272_000;
     const inputCost = longContext ? 40*input+10*cacheWrites : 20*input+5*cacheWrites;
     const outputCost = (longContext ? 150 : 100)*output;
-    await ledger.settle(reservation,Math.ceil(11*(inputCost+outputCost)/2000));
+    const ledgerMicrousd = Math.ceil(11*(inputCost+outputCost)/2000);
+    await ledger.settle(reservation,ledgerMicrousd);
+    onUsage({promptTokens:input,completionTokens:output,cacheWriteTokens:cacheWrites,ledgerMicrousd});
     if (!Array.isArray(result.choices) || result.choices.length!==1) return null;
     const {finish_reason:finish,message} = result.choices[0];
     if (finish!=="stop" || message?.role!=="assistant" || (message.refusal ?? null)!==null ||

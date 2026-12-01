@@ -10,7 +10,7 @@ type LiveProvider = {
   model:string;
   binding:string;
   promptHash:string;
-  request:typeof requestGroq;
+  request:typeof requestOpenAI;
 };
 
 const anthropic:LiveProvider = {

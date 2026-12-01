@@ -4,7 +4,7 @@
 
 The selected model ID is `gpt-6-luna`, OpenAI's documented replacement for GPT-5 nano. OpenAI lists this identifier without a dated snapshot. The model page excludes Free and lists Build, Launch and Grow. Verify Luna is enabled in the dedicated project's **Limits → Model usage** settings and that its key permits Chat Completions. Project access is unverified offline.
 
-The adapter uses POST /v1/chat/completions with a fixed developer message, prepared user text, standard service_tier default, store:false, reasoning_effort:none, max_completion_tokens:4096 and response_format json_schema strict:true. The JSON Schema shares the core field names and claim types, closes every object, and requires every named field. The wire schema omits the local offset bounds, negative zero check, UTF-16 string length and Unicode control-character constraints. Local shape validation and mandatory source grounding still reject invalid offsets, masked claims, unsupported or contradictory dates, wrong amounts and currency, unknown claims and injected output.
+The adapter uses POST /v1/chat/completions with a fixed developer message, prepared user text, standard service_tier default, store:false, reasoning_effort:none, max_completion_tokens:4096 and response_format json_schema strict:true. The versioned quotation_text_v1 wire schema requires verbatim strings for all six named fields and closes every object. The application resolves unique exact source text and computes offsets, amounts, dates and availability. The unchanged internal schema and grounding verifier still validate all resolved claims. Unsupported, ambiguous, duplicated, masked, mismatched or injected output goes to manual entry. This correction needs no database migration beyond 020. A new prompt hash binds new runs separately from the historical attempts.
 
 The consent screen identifies OpenAI as the third party receiving prepared masked text. API inputs and outputs are not used for training by default. Abuse monitoring content may be retained for up to 30 days, subject to exceptions. Zero Data Retention requires approval. The store setting does not remove abuse monitoring retention.
 
@@ -39,8 +39,16 @@ Sign in at http://localhost:3018/login as groq-evaluation@example.invalid, the e
 
 ## Offline verification
 
+The terminal workflow is documented in the [owner-run terminal runbook](openai-terminal-evaluation.md). It uses the isolated evaluation database and submits the actual application's sign-in, consent, preparation and send forms over loopback.
+
 The first node --test test/openai.test.mjs invocation failed with AssertionError: OpenAI adapter is available (expected function, received undefined). The standard service-tier assertion also failed before the explicit default was added. Tests use synthetic transport spies. No live OpenAI request was sent.
 
 Verification completed on the AI worktree. npm.cmd test passed 135 checks. npm.cmd run test:db passed 179 checks after applying migrations 001–019 to fresh PostgreSQL 16.16 under the restricted app role. npm.cmd run test:presentation passed seven checks. Production build, typecheck, lint and git diff --check passed. The total is 321 checks, comprising the original 314, two subsequent Groq diagnostics and five OpenAI checks.
 
 Luna verification passed 14 targeted provider checks, 179 database checks on fresh PostgreSQL 16.16 with migrations 001–020, the production build, lint and git diff --check. The request spy and the settlement threshold test failed against GPT-5 nano before the replacement. The database suite verified the revised hold and the unchanged shared caps.
+
+### Offline verification of the December 2 correction
+
+The initial `node --test test/live-quotation-text.test.mjs` run failed because the text-only grounding entry point did not exist. The completed implementation passed all three new tests, including unchanged Nigerian, USD and Pidgin quotations and negative checks for text mismatch, duplicate labels, missing labels, masking, unsupported precision, injection detection and malformed wire claims.
+
+The full regression run passed 139 offline tests, 179 PostgreSQL 16.16 checks and seven production presentation checks, for 325 total. Build, typecheck, lint and the terminal runner's offline production login-form check passed. No live evaluation was run. Record the controlled owner-run result separately for Claude.

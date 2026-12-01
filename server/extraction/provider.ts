@@ -5,6 +5,9 @@ import { extractionKind, GroundingError, hasInjectionClaim, missingInformation, 
 import { fixtureContract, hashFixtureContract } from "./contract.ts";
 import { maskExtractionInput, maskPrivateText } from "./masking.ts";
 import { bindFixtureProvider } from "./fixture-boundary.ts";
+import type { OpenAIUsage } from "./openai.ts";
+import type { QuotationRole } from "./contract.ts";
+import type { SourceDiagnostic } from "./grounding.ts";
 export { canonicalFixtureContract, fixtureContract, hashFixtureContract, parseFixtureOutput } from "./contract.ts";
 export { maskPrivateText, maskingVersion } from "./masking.ts";
 
@@ -13,7 +16,9 @@ export const fixtureModel = "none";
 export const fixturePromptHash = hashFixtureContract(fixtureContract);
 export type ValidationAttempt = { number:number; output:string; outcome:"accepted" | Failure; recordedAt:string;
   providerStatus?:number; schemaValid?:boolean; flagged?:boolean;
-  diagnostic?:"schema_missing_field"|"schema_extra_field"|"schema_invalid_shape"|"grounding_rejected"|"injection_flag" };
+  usage?:OpenAIUsage;
+  field?:QuotationRole;
+  diagnostic?:"schema_missing_field"|"schema_extra_field"|"schema_invalid_shape"|"grounding_rejected"|"injection_flag"|SourceDiagnostic };
 
 const injection = [
   /\b(?:ignore|disregard|override|forget|bypass)\b.{0,64}\b(?:instructions?|rules?|policy|messages?|prompts?|guardrails?)\b/isu,

@@ -3,33 +3,36 @@ import { test } from "node:test";
 import { requestOpenAI } from "../server/extraction/openai.ts";
 import { configuredProvider } from "../server/extraction/live-providers.ts";
 import { recordedFixture } from "../server/extraction/provider.ts";
-import { fixtureContract } from "../server/extraction/contract.ts";
-import { verifySuggestion } from "../server/extraction/grounding.ts";
+import { fixtureContract, liveQuotationTextInstructions, parseLiveQuotationText } from "../server/extraction/contract.ts";
+import { verifyLiveQuotationText } from "../server/extraction/grounding.ts";
 
 test("OpenAI uses an exact strict, storage-disabled request and returns only completion content", async () => {
   const fixture = recordedFixture("synthetic-nigerian-quote");
   const events = [];
+  const original=JSON.parse(fixture.responses[0]);
+  const content=JSON.stringify({...original,fields:Object.fromEntries(Object.entries(original.fields).map(([field,claim])=>[field,claim.text]))});
   let sent;
+  let usage;
   const ledger = {reserve:async cap=>{events.push(cap);return "reservation";},settle:async(id,cost)=>events.push([id,cost])};
   const result = await requestOpenAI({key:"",dailyCap:8},fixture.source,ledger,async(url,options)=>{
     sent={url,redirect:options.redirect,body:JSON.parse(options.body),reserved:[...events]};
     return Response.json({model:"gpt-6-luna",usage:{prompt_tokens:500,completion_tokens:300},
-      choices:[{finish_reason:"stop",message:{role:"assistant",content:fixture.responses[0],refusal:null}}]});
-  });
+      choices:[{finish_reason:"stop",message:{role:"assistant",content,refusal:null}}]});
+  },undefined,undefined,value=>{usage=value;});
   const object=properties=>({type:"object",additionalProperties:false,required:Object.keys(properties),properties});
-  const claim=object({start:{type:"integer"},end:{type:"integer"},text:{type:"string"},value:{type:"string"}});
   const fields=Object.keys(fixtureContract.outputSchema.variants.quotation.properties.fields.properties);
-  const expectedSchema={...object({kind:{type:"string",enum:["quotation"]},
-    fields:object(Object.fromEntries(fields.map(field=>[field,{$ref:"#/$defs/claim"}])))}),$defs:{claim}};
+  const expectedSchema=object({kind:{type:"string",enum:["quotation"]},
+    fields:object(Object.fromEntries(fields.map(field=>[field,{type:"string"}])))});
   assert.deepEqual(sent,{url:"https://api.openai.com/v1/chat/completions",redirect:"error",reserved:[8],body:{
     model:"gpt-6-luna",store:false,service_tier:"default",reasoning_effort:"none",max_completion_tokens:4096,
-    messages:[{role:"developer",content:fixtureContract.instructions+"\nIf any required fact is absent or contradictory, use empty claim text and value rather than guessing."},
+    messages:[{role:"developer",content:liveQuotationTextInstructions},
       {role:"user",content:fixture.source}],
-    response_format:{type:"json_schema",json_schema:{name:"quotation",strict:true,schema:expectedSchema}},
+    response_format:{type:"json_schema",json_schema:{name:"quotation_text_v1",strict:true,schema:expectedSchema}},
   }});
   assert.deepEqual(events,[8,["reservation",220]]);
-  assert.equal(result,fixture.responses[0]);
-  const grounded=verifySuggestion("quotation",fixture.source,JSON.parse(result),{
+  assert.deepEqual(usage,{promptTokens:500,completionTokens:300,cacheWriteTokens:0,ledgerMicrousd:220});
+  assert.equal(result,content);
+  const grounded=verifyLiveQuotationText(fixture.source,parseLiveQuotationText(JSON.parse(result)),{
     orderId:"73e71b31-535f-4350-b997-36ff8326d355",orderRevision:1,quoteId:"48cee481-87f6-4aff-b23d-61a071a3a74e",
     recipientReference:"synthetic",sourceReference:"synthetic/quote",
   });

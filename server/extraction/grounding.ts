@@ -1,7 +1,7 @@
 import { atomicAmount } from "../intake-input.ts";
 import { parseOrder, parseSupplierQuote } from "../../src/schemas.ts";
-import { choice, integer, reference } from "../../src/validation.ts";
-import { fixtureContract, parseFixtureOutput, type Claim } from "./contract.ts";
+import { choice, integer, reference, ValidationError } from "../../src/validation.ts";
+import { fixtureContract, parseFixtureOutput, quotationRoles, type Claim, type QuotationRole } from "./contract.ts";
 
 export const extractionKind = choice(["order","quotation"]);
 export type ExtractionKind = ReturnType<typeof extractionKind>;
@@ -139,6 +139,48 @@ function availability(raw: string) {
   if (["unavailable","no dey","out of stock"].includes(entry)) return "unavailable";
   if (entry === "unknown") return entry;
   return reject("unsupported_value");
+}
+
+export type SourceDiagnostic = "source_missing"|"source_ambiguous"|"source_masked"|"source_text_mismatch"|"source_normalization";
+
+export class LiveQuotationGroundingError extends GroundingError {
+  readonly field:QuotationRole;
+  readonly category:SourceDiagnostic;
+  constructor(code:Failure,field:QuotationRole,category:SourceDiagnostic) {
+    super(code);
+    this.field = field;
+    this.category = category;
+  }
+}
+
+const quoteNormalization = {
+  materials:(text:string)=>fiat(text).atomic,
+  labor:(text:string)=>fiat(text).atomic,
+  availability,
+  delivery:instant,
+  validFrom:instant,
+  expires:instant,
+};
+
+export function verifyLiveQuotationText(source:string, fields:Record<QuotationRole,string>, context:ExtractionContext) {
+  const lookup = groundedLines(source);
+  const claims = Object.fromEntries(quotationRoles.map(field=>{
+    const matches = lookup(field);
+    if (matches.length>1) throw new LiveQuotationGroundingError("contradictory_field",field,"source_ambiguous");
+    const span = matches[0];
+    if (!span?.text) throw new LiveQuotationGroundingError("missing_field",field,"source_missing");
+    if (span.text.includes("*") || fields[field].includes("*")) throw new LiveQuotationGroundingError("ungrounded_value",field,"source_masked");
+    if (span.text!==fields[field] || source.slice(span.start,span.end)!==span.text) {
+      throw new LiveQuotationGroundingError("ungrounded_value",field,"source_text_mismatch");
+    }
+    try {
+      return [field,{...span,value:String(quoteNormalization[field](span.text))}];
+    } catch (error) {
+      if (!(error instanceof GroundingError || error instanceof ValidationError)) throw error;
+      throw new LiveQuotationGroundingError(error instanceof GroundingError ? error.code : "unsupported_value",field,"source_normalization");
+    }
+  }));
+  return verifySuggestion("quotation",source,{kind:"quotation",fields:claims},context);
 }
 
 export function verifySuggestion(kind: ExtractionKind, source: string, output: unknown, context: ExtractionContext) {

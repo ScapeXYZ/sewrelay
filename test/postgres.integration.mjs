@@ -2260,9 +2260,10 @@ test("OpenAI rejects cross-provider consent and records only sanitized failed va
       calls++;
       assert.equal(url,"https://api.openai.com/v1/chat/completions");
       assert.equal(JSON.parse(options.body).messages[1].content,fixture.source);
-      const payload=JSON.parse(fixture.responses[0]);
+      const original=JSON.parse(fixture.responses[0]);
+      const payload={...original,fields:Object.fromEntries(Object.entries(original.fields).map(([name,claim])=>[name,claim.text]))};
       if (calls===1) delete payload.fields.materials;
-      else payload.fields.materials.value="129871";
+      else payload.fields.materials="NGN 129871";
       return Response.json({model:"gpt-6-luna",usage:{prompt_tokens:500,completion_tokens:300},
         choices:[{finish_reason:"stop",message:{role:"assistant",content:JSON.stringify(payload)}}]});
     };
@@ -2274,8 +2275,8 @@ test("OpenAI rejects cross-provider consent and records only sanitized failed va
     const record=await extractionService.readExtractionRunForSession(app,token,candidate.id,result.id);
     assert.equal(record.details.provider,"openai");
     assert.equal(record.details.suggestion,null);
-    assert.deepEqual(record.details.attemptLog.map(({outcome,schemaValid,diagnostic})=>[outcome,schemaValid,diagnostic]),[
-      ["schema_invalid",false,"schema_missing_field"],["ungrounded_value",true,"grounding_rejected"],
+    assert.deepEqual(record.details.attemptLog.map(({outcome,schemaValid,diagnostic,field})=>[outcome,schemaValid,diagnostic,field]),[
+      ["schema_invalid",false,"schema_missing_field","materials"],["ungrounded_value",true,"source_text_mismatch","materials"],
     ]);
     assert.doesNotMatch(JSON.stringify(record),/129871/);
     assert.equal((await extractionService.processRawQuotationFixtureForSession(app,token,submission)).id,result.id);
