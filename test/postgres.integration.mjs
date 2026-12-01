@@ -2263,7 +2263,7 @@ test("OpenAI rejects cross-provider consent and records only sanitized failed va
       const payload=JSON.parse(fixture.responses[0]);
       if (calls===1) delete payload.fields.materials;
       else payload.fields.materials.value="129871";
-      return Response.json({model:"gpt-5-nano-2025-08-07",usage:{prompt_tokens:500,completion_tokens:300},
+      return Response.json({model:"gpt-6-luna",usage:{prompt_tokens:500,completion_tokens:300},
         choices:[{finish_reason:"stop",message:{role:"assistant",content:JSON.stringify(payload)}}]});
     };
     await assert.rejects(extractionService.processRawQuotationFixtureForSession(app,otherToken,submission),/Review unavailable/);
@@ -2294,10 +2294,10 @@ test("OpenAI budget serializes reservations, enforces the evaluation ceiling and
     app.query("SELECT sewrelay.reserve_openai_call($1,$2,$3) AS id",[cap,key,attempt]).then(result=>result.rows[0].id);
   assert.equal(await reserve(1,"e".repeat(64)),null);
   const ids=(await Promise.all(Array.from({length:30},(_,i)=>reserve(70,i.toString(16).padStart(64,"e"))))).filter(Boolean);
-  assert.equal(ids.length,22);
+  assert.equal(ids.length,1);
   assert.equal(await reserve(70,"f".repeat(64)),null);
   await assert.rejects(app.query("DELETE FROM sewrelay.ai_call_reservations"),{code:"42501"});
-  await app.query("SELECT sewrelay.settle_ai_call($1,21640)",[ids[0]]);
+  await app.query("SELECT sewrelay.settle_ai_call($1,292131)",[ids[0]]);
   assert.equal(await reserve(70,"f".repeat(64)),null);
   for (const id of ids) await app.query("SELECT sewrelay.settle_ai_call($1,0)",[id]);
   const reused=await reserve(70,"f".repeat(64));

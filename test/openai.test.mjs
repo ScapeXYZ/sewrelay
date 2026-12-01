@@ -13,7 +13,7 @@ test("OpenAI uses an exact strict, storage-disabled request and returns only com
   const ledger = {reserve:async cap=>{events.push(cap);return "reservation";},settle:async(id,cost)=>events.push([id,cost])};
   const result = await requestOpenAI({key:"",dailyCap:8},fixture.source,ledger,async(url,options)=>{
     sent={url,redirect:options.redirect,body:JSON.parse(options.body),reserved:[...events]};
-    return Response.json({model:"gpt-5-nano-2025-08-07",usage:{prompt_tokens:500,completion_tokens:300},
+    return Response.json({model:"gpt-6-luna",usage:{prompt_tokens:500,completion_tokens:300},
       choices:[{finish_reason:"stop",message:{role:"assistant",content:fixture.responses[0],refusal:null}}]});
   });
   const object=properties=>({type:"object",additionalProperties:false,required:Object.keys(properties),properties});
@@ -22,12 +22,12 @@ test("OpenAI uses an exact strict, storage-disabled request and returns only com
   const expectedSchema={...object({kind:{type:"string",enum:["quotation"]},
     fields:object(Object.fromEntries(fields.map(field=>[field,{$ref:"#/$defs/claim"}])))}),$defs:{claim}};
   assert.deepEqual(sent,{url:"https://api.openai.com/v1/chat/completions",redirect:"error",reserved:[8],body:{
-    model:"gpt-5-nano-2025-08-07",store:false,service_tier:"default",reasoning_effort:"minimal",max_completion_tokens:4096,
-    messages:[{role:"system",content:fixtureContract.instructions+"\nIf any required fact is absent or contradictory, use empty claim text and value rather than guessing."},
+    model:"gpt-6-luna",store:false,service_tier:"default",reasoning_effort:"none",max_completion_tokens:4096,
+    messages:[{role:"developer",content:fixtureContract.instructions+"\nIf any required fact is absent or contradictory, use empty claim text and value rather than guessing."},
       {role:"user",content:fixture.source}],
     response_format:{type:"json_schema",json_schema:{name:"quotation",strict:true,schema:expectedSchema}},
   }});
-  assert.deepEqual(events,[8,["reservation",145]]);
+  assert.deepEqual(events,[8,["reservation",220]]);
   assert.equal(result,fixture.responses[0]);
   const grounded=verifySuggestion("quotation",fixture.source,JSON.parse(result),{
     orderId:"73e71b31-535f-4350-b997-36ff8326d355",orderRevision:1,quoteId:"48cee481-87f6-4aff-b23d-61a071a3a74e",
@@ -51,10 +51,24 @@ test("OpenAI refuses rate limits, refusals, tool calls and truncated completions
   const config={key:"",dailyCap:3};
   const ledger={reserve:async()=>"reservation",settle:async()=>{}};
   const content=recordedFixture("synthetic-nigerian-quote").responses[0];
-  const reply=(finish,message)=>Response.json({model:"gpt-5-nano-2025-08-07",usage:{prompt_tokens:500,completion_tokens:300},
+  const reply=(finish,message)=>Response.json({model:"gpt-6-luna",usage:{prompt_tokens:500,completion_tokens:300},
     choices:[{finish_reason:finish,message:{role:"assistant",content,...message}}]});
   for (const response of [new Response(null,{status:429}),reply("length",{}),reply("stop",{refusal:"refused"}),
     reply("stop",{tool_calls:[{}]})]) {
     assert.equal(await requestOpenAI(config,"Synthetic quote",ledger,async()=>response),null);
+  }
+});
+
+test("Luna settlement accounts for cache writes and the long-context threshold", async () => {
+  const content=recordedFixture("synthetic-nigerian-quote").responses[0];
+  for (const [input,writes,expected] of [[272000,1000,32201],[272001,1000,63275]]) {
+    const settled=[];
+    const ledger={reserve:async()=>"reservation",settle:async(_,cost)=>settled.push(cost)};
+    const output=await requestOpenAI({key:"",dailyCap:1},"Synthetic quote",ledger,async()=>Response.json({
+      model:"gpt-6-luna",usage:{prompt_tokens:input,completion_tokens:4096,prompt_tokens_details:{cache_write_tokens:writes}},
+      choices:[{finish_reason:"stop",message:{role:"assistant",content}}],
+    }));
+    assert.equal(output,content);
+    assert.deepEqual(settled,[expected]);
   }
 });
