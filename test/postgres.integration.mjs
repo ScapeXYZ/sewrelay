@@ -2230,6 +2230,82 @@ test("Groq consent is provider-specific and the judge cannot dispatch a live run
   }
 });
 
+
+test("OpenAI rejects cross-provider consent and records only sanitized failed validation categories", async () => {
+  const {mutateExtractionForSession} = await import("../server/extraction/owner-review.ts");
+  const keys=["SEWRELAY_LIVE_AI","SEWRELAY_LIVE_AI_OWNER","SEWRELAY_LIVE_AI_DAILY_CAP",
+    "SEWRELAY_LIVE_AI_PROVIDER","SEWRELAY_OPENAI_API_KEY","SEWRELAY_GROQ_API_KEY"];
+  const original=keys.map(key=>process.env[key]);
+  const transport=globalThis.fetch;
+  const candidate=await setupSourcing();
+  const fixture=recordedFixture("synthetic-nigerian-quote");
+  const {quoteId}=await recordQuoteForSession(app,token,comparableQuote(candidate.id,{"Forwarded quotation":fixture.source}));
+  const form=(provider)=>{
+    const result=new FormData();
+    for (const [key,value] of Object.entries({Order:candidate.id,Quote:quoteId,Command:"consent-local","External provider":provider})) result.set(key,value);
+    return result;
+  };
+  const request={orderId:candidate.id,quoteId,expectedRevision:1,expectedQuoteRevision:1,fixtureId:"openai-live"};
+  try {
+    for (const [i,value] of ["1",owners[0],"70","groq","offline-placeholder","offline-placeholder"].entries()) process.env[keys[i]]=value;
+    await mutateExtractionForSession(app,token,form("groq"));
+    process.env.SEWRELAY_LIVE_AI_PROVIDER="openai";
+    await assert.rejects(extractionService.startRawQuotationExtractionForSession(app,token,request),/Live extraction unavailable/);
+    await mutateExtractionForSession(app,token,form("openai"));
+    const {evidenceId}=await extractionService.startRawQuotationExtractionForSession(app,token,request);
+    const prepared=await extractionService.prepareRawQuotationInputForSession(app,token,candidate.id,evidenceId);
+    const submission={...prepared,orderId:candidate.id,evidenceId};
+    let calls=0;
+    globalThis.fetch=async(url,options)=>{
+      calls++;
+      assert.equal(url,"https://api.openai.com/v1/chat/completions");
+      assert.equal(JSON.parse(options.body).messages[1].content,fixture.source);
+      const payload=JSON.parse(fixture.responses[0]);
+      if (calls===1) delete payload.fields.materials;
+      else payload.fields.materials.value="129871";
+      return Response.json({model:"gpt-5-nano-2025-08-07",usage:{prompt_tokens:500,completion_tokens:300},
+        choices:[{finish_reason:"stop",message:{role:"assistant",content:JSON.stringify(payload)}}]});
+    };
+    await assert.rejects(extractionService.processRawQuotationFixtureForSession(app,otherToken,submission),/Review unavailable/);
+    assert.equal(calls,0);
+    const result=await extractionService.processRawQuotationFixtureForSession(app,token,submission);
+    assert.equal(result.outcome,"manual_fallback");
+    assert.equal(result.attempts,2);
+    const record=await extractionService.readExtractionRunForSession(app,token,candidate.id,result.id);
+    assert.equal(record.details.provider,"openai");
+    assert.equal(record.details.suggestion,null);
+    assert.deepEqual(record.details.attemptLog.map(({outcome,schemaValid,diagnostic})=>[outcome,schemaValid,diagnostic]),[
+      ["schema_invalid",false,"schema_missing_field"],["ungrounded_value",true,"grounding_rejected"],
+    ]);
+    assert.doesNotMatch(JSON.stringify(record),/129871/);
+    assert.equal((await extractionService.processRawQuotationFixtureForSession(app,token,submission)).id,result.id);
+    assert.equal(calls,2);
+  } finally {
+    globalThis.fetch=transport;
+    for (const [i,key] of keys.entries()) {
+      if (original[i]===undefined) delete process.env[key];
+      else process.env[key]=original[i];
+    }
+  }
+});
+
+test("OpenAI budget serializes reservations, enforces the evaluation ceiling and preserves the shared daily cap", async () => {
+  const reserve=(cap,key,attempt=1)=>
+    app.query("SELECT sewrelay.reserve_openai_call($1,$2,$3) AS id",[cap,key,attempt]).then(result=>result.rows[0].id);
+  assert.equal(await reserve(1,"e".repeat(64)),null);
+  const ids=(await Promise.all(Array.from({length:30},(_,i)=>reserve(70,i.toString(16).padStart(64,"e"))))).filter(Boolean);
+  assert.equal(ids.length,22);
+  assert.equal(await reserve(70,"f".repeat(64)),null);
+  await assert.rejects(app.query("DELETE FROM sewrelay.ai_call_reservations"),{code:"42501"});
+  await app.query("SELECT sewrelay.settle_ai_call($1,21640)",[ids[0]]);
+  assert.equal(await reserve(70,"f".repeat(64)),null);
+  for (const id of ids) await app.query("SELECT sewrelay.settle_ai_call($1,0)",[id]);
+  const reused=await reserve(70,"f".repeat(64));
+  assert.ok(reused);
+  assert.equal(await reserve(70,"f".repeat(64)),null);
+  await app.query("SELECT sewrelay.settle_ai_call($1,0)",[reused]);
+});
+
 test("durable AI reservations serialize concurrent callers and preserve the lifetime budget", async () => {
   const reserve = async key => (await app.query("SELECT sewrelay.reserve_ai_call(70,$1,1) AS id",[key])).rows[0].id;
   const reserved = await Promise.all(Array.from({length:30},(_,i)=>reserve(i.toString(16).padStart(64,"b"))));

@@ -1,8 +1,11 @@
 import { anthropicModel, liveBinding, liveConfig, livePromptHash, requestAnthropic } from "./anthropic.ts";
 import { groqModel, groqPromptHash, requestGroq } from "./groq.ts";
 
+import { openaiModel, openaiPromptHash, requestOpenAI } from "./openai.ts";
+
 type LiveProvider = {
-  id:"anthropic"|"groq";
+  id:"anthropic"|"groq"|"openai";
+  key:"SEWRELAY_ANTHROPIC_API_KEY"|"SEWRELAY_GROQ_API_KEY"|"SEWRELAY_OPENAI_API_KEY";
   name:string;
   model:string;
   binding:string;
@@ -11,23 +14,28 @@ type LiveProvider = {
 };
 
 const anthropic:LiveProvider = {
-  id:"anthropic",name:"Anthropic",model:anthropicModel,binding:liveBinding,promptHash:livePromptHash,request:requestAnthropic,
+  id:"anthropic",key:"SEWRELAY_ANTHROPIC_API_KEY",name:"Anthropic",model:anthropicModel,binding:liveBinding,promptHash:livePromptHash,request:requestAnthropic,
 };
 const groqProvider:LiveProvider = {
-  id:"groq",name:"Groq",model:groqModel,binding:"groq-live",promptHash:groqPromptHash,request:requestGroq,
+  id:"groq",key:"SEWRELAY_GROQ_API_KEY",name:"Groq",model:groqModel,binding:"groq-live",promptHash:groqPromptHash,request:requestGroq,
 };
 
+const openaiProvider:LiveProvider = {
+  id:"openai",key:"SEWRELAY_OPENAI_API_KEY",name:"OpenAI",model:openaiModel,binding:"openai-live",promptHash:openaiPromptHash,request:requestOpenAI,
+};
+const providers = [anthropic,groqProvider,openaiProvider];
+
 export function liveProviderById(id:unknown) {
-  return id==="anthropic" ? anthropic : id==="groq" ? groqProvider : null;
+  return providers.find(provider=>provider.id===id) ?? null;
 }
 
 export function liveProviderByBinding(binding:string) {
-  return binding===anthropic.binding ? anthropic : binding===groqProvider.binding ? groqProvider : null;
+  return providers.find(provider=>provider.binding===binding) ?? null;
 }
 
 export function configuredProvider(ownerId:string,env=process.env) {
   const provider = liveProviderById(env.SEWRELAY_LIVE_AI_PROVIDER ?? "anthropic");
   if (!provider) return null;
-  const config = liveConfig(ownerId,env,provider.id==="groq" ? "SEWRELAY_GROQ_API_KEY" : "SEWRELAY_ANTHROPIC_API_KEY");
+  const config = liveConfig(ownerId,env,provider.key);
   return config ? {provider,config} : null;
 }

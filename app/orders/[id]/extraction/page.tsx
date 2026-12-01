@@ -70,7 +70,7 @@ export default async function ExtractionPage({params,searchParams}:{
   const fields = {Order:id,Quote:quote.id,Evidence:query.evidence ?? "",Run:run?.id ?? ""};
   const editLink = "/orders/"+id+"/quotation?edit="+quote.id;
   const local = view.consent?.choice==="local_fixture";
-  const providerName = (id:unknown) => id==="groq" ? "Groq" : id==="anthropic" ? "Anthropic" : null;
+  const providerName = (id:unknown) => id==="openai" ? "OpenAI" : id==="groq" ? "Groq" : id==="anthropic" ? "Anthropic" : null;
   const availableProvider = providerName(view.liveAvailable);
   const consentProvider = providerName(view.consent?.provider);
   const live = !!availableProvider && view.consent?.provider===view.liveAvailable;
@@ -82,8 +82,8 @@ export default async function ExtractionPage({params,searchParams}:{
   const manualAlternative = <ButtonLink href={editLink} tone="quiet">Use manual entry</ButtonLink>;
   const draft = run?.details?.guidance?.draftSupplierMessage;
   const attempts = run?.details?.attemptRecords ?? [];
-  const groqAudit = runProvider==="Groq" ? run?.details?.attemptLog : undefined;
-  const flagged = groqAudit?.some(attempt=>attempt.flagged===true) || attempts.some(attempt=>attempt.grounding.some(claim=>claim.claimOutcome==="possible_injection"));
+  const liveAudit = (runProvider==="Groq" || runProvider==="OpenAI") ? run?.details?.attemptLog : undefined;
+  const flagged = liveAudit?.some(attempt=>attempt.flagged===true) || attempts.some(attempt=>attempt.grounding.some(claim=>claim.claimOutcome==="possible_injection"));
   if (query.screen==="consent") return <Workspace>
     <nav aria-label="Review links" className={styles.nav}><Link href={href(selection)}>Back to extraction review</Link>{manualAlternative}</nav>
     <h1>Extraction consent</h1>
@@ -95,6 +95,7 @@ export default async function ExtractionPage({params,searchParams}:{
         <h2>External AI disclosure</h2><p>{availableProvider ? `The third party ${availableProvider} processes the prepared quotation text after masking and your review. Use manual entry to keep the text local.` : "External processing is unavailable."}</p>
         {view.consent ? <Banner>{local ? "Local fixture processing allowed" : consentProvider ? consentProvider+" processing consent recorded" : "Manual entry selected"}. Recorded {formatTime(view.consent.recorded_at)} · {view.consent.version}</Banner> :
           <Banner>No consent choice recorded. Choose local fixture processing or manual entry below.</Banner>}
+        {view.liveAvailable==="openai" && <p>OpenAI does not use API data for training by default. Abuse monitoring content may be retained for up to 30 days, subject to exceptions. Response storage is disabled. Zero Data Retention requires OpenAI approval.</p>}
         <div className={styles.choices}>
           <ReviewForm button="Allow local fixture processing" fields={{...fields,Command:"consent-local"}} />
           {availableProvider && <ReviewForm button={`Allow ${availableProvider} processing`} fields={{...fields,Command:"consent-local","External provider":view.liveAvailable ?? ""}} />}
@@ -121,7 +122,7 @@ export default async function ExtractionPage({params,searchParams}:{
     {reviewIssue && <div className={styles.notice} role="alert"><Banner>{reviewIssue==="privacy" ? "Privacy review unavailable." :
       "Extraction run unavailable."} <Link href={href()}>Open current quotation review</Link> or use manual entry.</Banner></div>}
     {blockedSupplierInput && <div className={styles.notice} role="alert"><Banner>Possible injection in the supplier text. Local fixture processing is blocked. Use manual entry.</Banner></div>}
-    {flagged && <div className={styles.notice} role="alert"><Banner>{groqAudit ? "Possible injection in the Groq response. Use manual entry." : "Possible injection in the recorded model output. Review the rejected claim below or use manual entry."}</Banner></div>}
+    {flagged && <div className={styles.notice} role="alert"><Banner>{liveAudit ? `Possible injection in the ${runProvider} response. Use manual entry.` : "Possible injection in the recorded model output. Review the rejected claim below or use manual entry."}</Banner></div>}
     {run && <p><Link href={href()}>Open current quotation review</Link></p>}
     <div className={styles.grid}>
       <Card aria-label="Original quotation source">
@@ -199,17 +200,18 @@ export default async function ExtractionPage({params,searchParams}:{
         {attempts.length>0 && <Card aria-label="Stored extraction evidence">
           <h2>Stored extraction evidence</h2>
           {attempts.map(attempt=>{
-            const audit = groqAudit?.find(entry=>entry.number===attempt.number);
+            const audit = liveAudit?.find(entry=>entry.number===attempt.number);
             return <section key={attempt.number} className={styles.field}>
             <h3>Attempt {attempt.number}</h3>
             {audit && <p>Outcome {audit.outcome}. Schema {audit.schemaValid===true ? "valid" : audit.schemaValid===false ? "invalid" : "unavailable"}.
-              {typeof audit.providerStatus==="number" && " HTTP "+audit.providerStatus+"."}</p>}
+              {typeof audit.providerStatus==="number" && " HTTP "+audit.providerStatus+"."}
+              {audit.diagnostic && " Diagnostic "+audit.diagnostic+"."}</p>}
             {attempt.grounding.filter(claim=>claim.outcome!=="accepted").map(claim=><div key={claim.field+"-"+claim.claimIndex}>
               <p><strong>{reviewFields[claim.field as keyof typeof reviewFields] ?? "Unrecognized field"}:</strong>{" "}
                 {claimReasons[claim.reasonCode ?? ""] ?? "Rejected during validation"}</p>
               {claim.claimText && <PlainSource text={claim.claimText} />}
             </div>)}
-            {!groqAudit && <details><summary>Recorded model output</summary><PlainSource text={attempt.sanitizedOutput} /></details>}
+            {!liveAudit && <details><summary>Recorded model output</summary><PlainSource text={attempt.sanitizedOutput} /></details>}
           </section>;})}
         </Card>}
         {run && <Card aria-label="Missing information and supplier draft">

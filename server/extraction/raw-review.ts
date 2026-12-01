@@ -1,3 +1,4 @@
+import { ValidationError } from "../../src/validation.ts";
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import { requireOwner } from "../foundation.ts";
@@ -108,7 +109,9 @@ async function runLive(pool:Pool,db:Database,ownerId:string,providerId:string,ru
   let reason:Failure = "provider_exhausted";
   const ledger = {
     async reserve(cap:number) {
-      const {rows:[row]} = await pool.query<{id:string|null}>("SELECT sewrelay.reserve_ai_call($1,$2,$3) AS id",[cap,runKey,attempts+1]);
+      const statement = providerId==="openai" ? "SELECT sewrelay.reserve_openai_call($1,$2,$3) AS id" :
+        "SELECT sewrelay.reserve_ai_call($1,$2,$3) AS id";
+      const {rows:[row]} = await pool.query<{id:string|null}>(statement,[cap,runKey,attempts+1]);
       return row?.id ?? null;
     },
     async settle(id:string,cost:number) {
@@ -119,10 +122,13 @@ async function runLive(pool:Pool,db:Database,ownerId:string,providerId:string,ru
     const previously = attempts;
     let providerStatus:number|undefined;
     let schemaValid:boolean|undefined;
+    const inspectSchema = providerId==="groq" || providerId==="openai";
+    let diagnostic:ValidationAttempt["diagnostic"];
     let flagged = false;
     const audit = (outcome:ValidationAttempt["outcome"]) => record({
       number:attempts,output:"",outcome,recordedAt:new Date().toISOString(),
-      ...(providerId==="groq" ? {flagged,
+      ...(inspectSchema ? {flagged,
+        ...(diagnostic===undefined ? {} : {diagnostic}),
         ...(providerStatus===undefined ? {} : {providerStatus}),
         ...(schemaValid===undefined ? {} : {schemaValid}),
       } : {}),
@@ -134,15 +140,20 @@ async function runLive(pool:Pool,db:Database,ownerId:string,providerId:string,ru
     let parsed = false;
     try {
       if (response===null) throw new GroundingError("provider_exhausted");
-      if (providerId==="groq") schemaValid = false;
+      if (inspectSchema) schemaValid = false;
       output = JSON.parse(response);
       parsed = true;
       flagged = hasInjectionClaim(output,detectsFixtureInjection);
-      if (providerId==="groq") {
+      if (inspectSchema) {
         try {
           parseFixtureOutput(fixtureContract,"quotation",output);
           schemaValid = true;
-        } catch {
+        } catch (error) {
+          if (providerId==="openai") {
+            const issue = error instanceof ValidationError ? error.problem : "";
+            diagnostic = issue==="required data field" ? "schema_missing_field" :
+              issue==="unexpected field" ? "schema_extra_field" : "schema_invalid_shape";
+          }
           if (!flagged) throw new GroundingError("schema_invalid");
         }
       }
@@ -156,8 +167,10 @@ async function runLive(pool:Pool,db:Database,ownerId:string,providerId:string,ru
       return {status:"suggested" as const,attempts,suggestion};
     } catch (error) {
       reason = error instanceof GroundingError ? error.code : parsed ? "schema_invalid" : "invalid_json";
+      if (providerId==="openai" && flagged) diagnostic = "injection_flag";
+      else if (providerId==="openai" && schemaValid) diagnostic = "grounding_rejected";
       audit(reason);
-      if (response===null || (providerId==="groq" && flagged)) break;
+      if (response===null || (inspectSchema && flagged)) break;
     }
   }
   const guidance = missingInformation("quotation",text);

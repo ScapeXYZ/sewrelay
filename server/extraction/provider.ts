@@ -12,7 +12,8 @@ export const fixtureProvider = "sewrelay-recorded-fixtures";
 export const fixtureModel = "none";
 export const fixturePromptHash = hashFixtureContract(fixtureContract);
 export type ValidationAttempt = { number:number; output:string; outcome:"accepted" | Failure; recordedAt:string;
-  providerStatus?:number; schemaValid?:boolean; flagged?:boolean };
+  providerStatus?:number; schemaValid?:boolean; flagged?:boolean;
+  diagnostic?:"schema_missing_field"|"schema_extra_field"|"schema_invalid_shape"|"grounding_rejected"|"injection_flag" };
 
 const injection = [
   /\b(?:ignore|disregard|override|forget|bypass)\b.{0,64}\b(?:instructions?|rules?|policy|messages?|prompts?|guardrails?)\b/isu,

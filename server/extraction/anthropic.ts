@@ -16,7 +16,7 @@ export type LiveLedger = {
   settle(id:string, cost:number):Promise<void>;
 };
 
-export function liveConfig(ownerId:string, env = process.env, keyName:"SEWRELAY_ANTHROPIC_API_KEY"|"SEWRELAY_GROQ_API_KEY" = "SEWRELAY_ANTHROPIC_API_KEY"):LiveConfig|null {
+export function liveConfig(ownerId:string, env = process.env, keyName:"SEWRELAY_ANTHROPIC_API_KEY"|"SEWRELAY_GROQ_API_KEY"|"SEWRELAY_OPENAI_API_KEY" = "SEWRELAY_ANTHROPIC_API_KEY"):LiveConfig|null {
   const cap = env.SEWRELAY_LIVE_AI_DAILY_CAP ?? "";
   const key = env[keyName];
   if (env.SEWRELAY_LIVE_AI !== "1" || ownerId !== env.SEWRELAY_LIVE_AI_OWNER ||

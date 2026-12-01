@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { requestGroq } from "../server/extraction/groq.ts";
 import { configuredProvider } from "../server/extraction/live-providers.ts";
-import { fixtureContract } from "../server/extraction/contract.ts";
+import { fixtureContract, parseFixtureOutput } from "../server/extraction/contract.ts";
+import { verifySuggestion } from "../server/extraction/grounding.ts";
+import { maskExtractionInput } from "../server/extraction/masking.ts";
 import { recordedFixture } from "../server/extraction/provider.ts";
 
 test("Groq sends the exact allowlisted request and returns only fixture content", async () => {
@@ -65,4 +67,42 @@ test("Groq exposes only the HTTP status for a counted 429", async () => {
   },()=>events.push("dispatched"),status=>events.push(status));
   assert.equal(output,null);
   assert.deepEqual(events,["reserved","dispatched","sent",429]);
+});
+
+test("the unchanged Nigerian quotation grounds all six claims through the Groq response path", async () => {
+  const fixture = recordedFixture("synthetic-nigerian-quote");
+  const text = maskExtractionInput(fixture.source).text;
+  const ledger = {reserve:async()=>"reservation",settle:async()=>{}};
+  const output = await requestGroq({key:"",dailyCap:8},text,ledger,async () => Response.json({
+    model:"openai/gpt-oss-120b",usage:{prompt_tokens:500,completion_tokens:300},
+    choices:[{finish_reason:"stop",message:{role:"assistant",content:fixture.responses[0]}}],
+  }));
+  const decoded = JSON.parse(output);
+  const {fields} = parseFixtureOutput(fixtureContract,"quotation",decoded);
+  const grounded = verifySuggestion("quotation",text,decoded,{
+    orderId:"73e71b31-535f-4350-b997-36ff8326d355",orderRevision:1,
+    quoteId:"48cee481-87f6-4aff-b23d-61a071a3a74e",recipientReference:"synthetic",sourceReference:"synthetic/quote",
+  });
+  assert.deepEqual(grounded.fields,fields);
+  assert.deepEqual(Object.fromEntries(Object.entries(fields).map(([name,claim])=>[name,claim.value])),{
+    materials:"1000000",labor:"250000",availability:"available",delivery:"2080771200000",
+    validFrom:"2077488000000",expires:"2080684800000",
+  });
+
+  const emptyText = structuredClone(decoded);
+  emptyText.fields.materials.text = "";
+  assert.throws(()=>parseFixtureOutput(fixtureContract,"quotation",emptyText),{path:"suggestion.fields.materials.text"});
+  const numericValue = structuredClone(decoded);
+  numericValue.fields.materials.value = 1000000;
+  assert.throws(()=>parseFixtureOutput(fixtureContract,"quotation",numericValue),{path:"suggestion.fields.materials.value"});
+});
+
+test("a Groq length finish does not reach structured-output parsing", async () => {
+  const fixture = recordedFixture("synthetic-nigerian-quote");
+  const ledger = {reserve:async()=>"reservation",settle:async()=>{}};
+  const response = await requestGroq({key:"",dailyCap:8},fixture.source,ledger,async () => Response.json({
+    model:"openai/gpt-oss-120b",usage:{prompt_tokens:500,completion_tokens:2048},
+    choices:[{finish_reason:"length",message:{role:"assistant",content:fixture.responses[0]}}],
+  }));
+  assert.equal(response,null);
 });
