@@ -122,7 +122,20 @@ function writeState(state) {
   writeFileSync(report,renderReport(state));
 }
 
+function authorizationPauseReason(response,expected) {
+  const command = response.trim();
+  if (command===expected) return null;
+  return command ? "authorization did not match exactly" : "empty input";
+}
+
 if (process.argv.includes("--check") || process.argv.includes("--check-http")) {
+  for (const command of ["CONSENT OPENAI", "SEND synthetic-nigerian-quote", "CONTINUE 35"]) {
+    assert.equal(authorizationPauseReason(command,command),null);
+    assert.equal(authorizationPauseReason(` \t${command}\r\n`,command),null);
+    assert.equal(authorizationPauseReason(" \t",command),"empty input");
+    assert.equal(authorizationPauseReason(command.toLowerCase(),command),"authorization did not match exactly");
+    assert.equal(authorizationPauseReason(command.replace(" ","  "),command),"authorization did not match exactly");
+  }
   const form=renderedForm('<form><input type="hidden" name="$ACTION_ID_sample"/><input type="hidden" name="Prepared input hash" value="a&amp;b"/><button>Send prepared text to OpenAI</button></form>',"Send prepared text to OpenAI");
   assert.equal(form.get("Prepared input hash"),"a&b");
   const sample=renderReport({started:"offline",commit:"offline",status:"pending",results:{}});
@@ -170,9 +183,13 @@ async function runEvaluation() {
       throw new Error("Project spending is approaching USD 1.00. Report to Claude.");
     }
   }
-  function pauseEvaluation() {
-    state.status="paused by owner";
+  async function authorize(prompt,expected) {
+    const reason=authorizationPauseReason(await terminal.question(prompt),expected);
+    if (!reason) return true;
+    state.status="paused: "+reason;
     writeState(state);
+    console.log(`Evaluation paused: ${reason}. Resume the runner and enter ${expected} at this prompt to continue.`);
+    return false;
   }
   try {
     if (state.commit!==commit) throw new Error("The report belongs to a different application commit.");
@@ -209,7 +226,7 @@ async function runEvaluation() {
     if (judgeHtml.includes("Allow OpenAI processing")) throw new Error("Judge live-provider control failed.");
     console.log("Verified 35 unchanged synthetic cases and the judge control. Estimated 40-attempt maximum at planning token counts: $0.11264.");
     console.log("OpenAI API inputs and outputs are excluded from training by default. Abuse monitoring can retain content for up to 30 days, subject to exceptions. Response storage is disabled. Zero Data Retention requires approval.");
-    if (await terminal.question("Type CONSENT OPENAI to record synthetic OpenAI processing consent (blank pauses): ")!=="CONSENT OPENAI") return pauseEvaluation();
+    if (!await authorize("Type CONSENT OPENAI to record synthetic OpenAI processing consent (blank pauses): ","CONSENT OPENAI")) return;
     const consentPath=firstPath+"&screen=consent";
     const consent=await post(consentPath,renderedForm(await page(consentPath,ownerCookie),"Allow OpenAI processing"),ownerCookie);
     assert.equal(consent.next.searchParams.get("saved"),"consent-local");
@@ -220,7 +237,7 @@ async function runEvaluation() {
       if (state.results[fixture.id]) continue;
       if (!controlled.includes(item) && !state.retestApproved) {
         assert.ok(controlled.every(entry=>state.results[entry.fixture.id]?.correct===6),"Controlled retest is incomplete");
-        if (await terminal.question("Controlled retest passed. Type CONTINUE 35 for the remaining cases, or Enter to pause: ")!=="CONTINUE 35") return pauseEvaluation();
+        if (!await authorize("Controlled retest passed. Type CONTINUE 35 for the remaining cases, or Enter to pause: ","CONTINUE 35")) return;
         state.retestApproved=true;
         writeState(state);
       }
@@ -274,7 +291,7 @@ async function runEvaluation() {
         throw new Error("Persistent budget or UTC daily cap prevents dispatch.");
       }
       console.log("\n"+fixture.id+" — exact masked text from hash-bound application form:\n"+masked);
-      if (await terminal.question("Type SEND "+fixture.id+" to authorize this run (up to two attempts), or Enter to pause: ")!=="SEND "+fixture.id) return pauseEvaluation();
+      if (!await authorize("Type SEND "+fixture.id+" to authorize this run (up to two attempts), or Enter to pause: ","SEND "+fixture.id)) return;
       state.results[fixture.id]={status:"dispatch_pending"};
       writeState(state);
       const sent=await post(preparedPath,form,ownerCookie);

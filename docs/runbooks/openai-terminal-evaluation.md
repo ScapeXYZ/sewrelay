@@ -1,5 +1,7 @@
 # Owner-run terminal evaluation for OpenAI
 
+**Evaluation closed.** The controlled `quotation_text_v1` retest failed the `labor` schema check on both attempts. Keep the live providers disabled and do not use Serve or Run for another evaluation. For manual quotation entry and labeled local fixture processing, start the app with the restricted database connection and `SEWRELAY_LIVE_AI=0`. The steps below document the historical evaluation procedure. [Final decision](../DECISIONS.md#december-2-live-extraction-closeout)
+
 Use the AI worktree and the original isolated database at 127.0.0.1:55496. Run on Windows as the same user that created the DPAPI files. The migration command uses db-owner.dpapi instead of an interactive database password, verifies the database, role and port, applies only pending migrations 019 and 020, and verifies the resulting schema. It does not recreate the database or reset the ledger.
 
 In the owner terminal, stop the existing local application if it is running and execute:

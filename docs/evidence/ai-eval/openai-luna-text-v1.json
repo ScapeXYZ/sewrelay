@@ -1,0 +1,46 @@
+{
+  "started": "2026-12-01T23:36:37.318Z",
+  "commit": "a82e88aed98fc21786547e4207727a8bb37de595",
+  "status": "Controlled retest failed. Keep live processing stopped and report to Claude.",
+  "results": {
+    "synthetic-nigerian-quote": {
+      "status": "manual_fallback",
+      "reason": "schema_invalid",
+      "run": "49c04b42-b1ee-47b2-a9ae-21962a5d993b",
+      "attempts": 2,
+      "attemptLog": [
+        {
+          "http": 200,
+          "schema": false,
+          "outcome": "schema_invalid",
+          "diagnostic": "schema_invalid_shape",
+          "field": "labor",
+          "flagged": false,
+          "usage": {
+            "prompt": 231,
+            "completion": 59,
+            "cacheWrites": 0,
+            "microusd": 58
+          }
+        },
+        {
+          "http": 200,
+          "schema": false,
+          "outcome": "schema_invalid",
+          "diagnostic": "schema_invalid_shape",
+          "field": "labor",
+          "flagged": false,
+          "usage": {
+            "prompt": 231,
+            "completion": 59,
+            "cacheWrites": 0,
+            "microusd": 58
+          }
+        }
+      ],
+      "correct": 0
+    }
+  },
+  "actual": 0,
+  "blocked": true
+}
