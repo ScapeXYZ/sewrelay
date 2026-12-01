@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import { requireOwner } from "../foundation.ts";
 import { isOrderId } from "../intake-input.ts";
-import type { GroundingRecord } from "./grounding.ts";
+import { GroundingError, hasInjectionClaim, missingInformation, verifySuggestion, type GroundingRecord, type Failure, type ExtractionContext } from "./grounding.ts";
+import { anthropicProvider, anthropicModel, liveBinding, liveConfig, livePromptHash, requestAnthropic, containsWalletMaterial } from "./anthropic.ts";
 import { maskExtractionInput, maskingVersion } from "./masking.ts";
 import { detectsFixtureInjection, fixtureModel, fixturePromptHash, fixtureProvider, recordedFixture,
   runPreparedQuotationFixture, type ValidationAttempt } from "./provider.ts";
@@ -59,10 +60,11 @@ export async function startRawQuotationExtractionForSession(pool:Pool, token:unk
     }
     if (!quote.raw_evidence_id) return {status:"manual_fallback",reason:"raw_evidence_required",attempts:0} as const;
     const raw = verifiedRaw(quote);
-    if (recordedFixture(request.fixtureId)?.kind !== "quotation" || raw.length>8000) {
+    if ((request.fixtureId!==liveBinding && recordedFixture(request.fixtureId)?.kind !== "quotation") || raw.length>8000) {
       return {status:"manual_fallback",reason:"unknown_fixture",attempts:0} as const;
     }
-    if (detectsFixtureInjection(raw)) return {status:"manual_fallback",reason:"injection_detected",attempts:0} as const;
+    if (detectsFixtureInjection(raw) || (request.fixtureId===liveBinding && containsWalletMaterial(raw))) return {status:"manual_fallback",reason:"injection_detected",attempts:0} as const;
+    if (request.fixtureId===liveBinding && !await allowLive(db,owner.id)) throw new Error("Live extraction unavailable");
     const masked = maskExtractionInput(raw);
     const maskedHash = hash(masked.text);
     const key = [...scope,quote.order_revision,quote.quote_revision,request.fixtureId,maskingVersion];
@@ -86,6 +88,56 @@ export async function startRawQuotationExtractionForSession(pool:Pool, token:unk
     }
     return {status:masked.warning ? "held" : "ready_for_preparation",evidenceId,warning:masked.warning,attempts:0} as const;
   });
+}
+
+
+async function allowLive(db:Database,ownerId:string) {
+  const config = liveConfig(ownerId);
+  if (!config) return null;
+  const {rows:[choice]} = await db.query<{choice:string}>(
+    "SELECT choice FROM sewrelay.extraction_consents WHERE owner_id=$1 ORDER BY id DESC LIMIT 1",[ownerId]);
+  return choice?.choice==="anthropic_live" ? config : null;
+}
+
+async function runLive(pool:Pool,db:Database,ownerId:string,runKey:string,text:string,context:ExtractionContext,
+  record:(attempt:ValidationAttempt)=>void,ground:(number:number,rows:GroundingRecord[])=>void) {
+  let attempts = 0;
+  let reason:Failure = "provider_exhausted";
+  const ledger = {
+    async reserve(cap:number) {
+      const {rows:[row]} = await pool.query<{id:string|null}>("SELECT sewrelay.reserve_ai_call($1,$2,$3) AS id",[cap,runKey,attempts+1]);
+      return row?.id ?? null;
+    },
+    async settle(id:string,cost:number) {
+      await pool.query("SELECT sewrelay.settle_ai_call($1,$2)",[id,cost]);
+    },
+  };
+  while (attempts<2) {
+    const previously = attempts;
+    const response = await requestAnthropic(await allowLive(db,ownerId),text,ledger,fetch,()=>{attempts++;});
+    if (previously===attempts) break;
+    let output:unknown;
+    let parsed = false;
+    try {
+      if (response===null) throw new GroundingError("provider_exhausted");
+      output = JSON.parse(response);
+      parsed = true;
+      if (hasInjectionClaim(output,detectsFixtureInjection)) throw new GroundingError("ungrounded_value");
+      const suggestion = verifySuggestion("quotation",text,output,context);
+      record({number:attempts,output:"",outcome:"accepted",recordedAt:new Date().toISOString()});
+      ground(attempts,Object.entries(suggestion.fields).map(([field,claim],index) => ({
+        field,claimIndex:index+1,outcome:"accepted",claimOutcome:"accepted",reasonCode:"exact_source_match",
+        start:claim.start,end:claim.end,sourceText:claim.text,claimText:null,
+      })));
+      return {status:"suggested" as const,attempts,suggestion};
+    } catch (error) {
+      reason = error instanceof GroundingError ? error.code : parsed ? "schema_invalid" : "invalid_json";
+      record({number:attempts,output:"",outcome:reason,recordedAt:new Date().toISOString()});
+      if (response===null) break;
+    }
+  }
+  const guidance = missingInformation("quotation",text);
+  return {status:"manual_fallback" as const,reason,attempts,...(guidance ? {guidance} : {})};
 }
 
 type Decision = {
@@ -186,7 +238,7 @@ function prepare(review:NonNullable<Awaited<ReturnType<typeof load>>>):
   const effective = review.decisions.map(d => [d.start,d.end,d.spanHash,d.choice,d.id,d.externalAiConfirmation]);
   const decisionSetHash = hashDecisionSet(effective);
   return {status:"ready" as const,text,decisionSetHash,preparedInputHash:hash(text),rawHash:review.binding.raw_hash,
-    maskingVersion:review.binding.masking_version,promptHash:fixturePromptHash};
+    maskingVersion:review.binding.masking_version,promptHash:review.binding.fixture_id===liveBinding ? livePromptHash : fixturePromptHash};
 }
 
 export async function prepareRawQuotationInputForSession(pool:Pool, token:unknown, orderId:string, evidenceId:string) {
@@ -206,6 +258,8 @@ export async function processRawQuotationFixtureForSession(pool:Pool, token:unkn
     await lockOrder(db,owner.id,request.orderId);
     const review = await load(db,owner.id,request.orderId,request.evidenceId);
     if (!review) throw new Error("Review unavailable");
+    const live = review.binding.fixture_id===liveBinding;
+    if (live && !await allowLive(db,owner.id)) throw new Error("Live extraction unavailable");
     const prepared = prepare(review);
     if (prepared.status==="held") return {...prepared,attempts:0};
     const {text,status:_,...integrity} = prepared;
@@ -221,12 +275,14 @@ export async function processRawQuotationFixtureForSession(pool:Pool, token:unkn
     const {binding,quote,rawText} = review;
     const attemptLog: ValidationAttempt[] = [];
     const grounding = new Map<number,GroundingRecord[]>();
-    const execution = runPreparedQuotationFixture(binding.fixture_id,rawText,text,{
-      orderId:request.orderId,orderRevision:binding.order_revision,quoteId:binding.quote_id,
-      recipientReference:quote.recipient_reference,sourceReference:request.evidenceId,
-    },attempt => attemptLog.push(attempt),(number,rows) => grounding.set(number,rows));
-    if (execution.preparedInputHash!==integrity.preparedInputHash) throw new Error("Prepared input changed");
-    const {result} = execution;
+    const context = {orderId:request.orderId,orderRevision:binding.order_revision,quoteId:binding.quote_id,
+      recipientReference:quote.recipient_reference,sourceReference:request.evidenceId};
+    const record = (attempt:ValidationAttempt) => attemptLog.push(attempt);
+    const ground = (number:number,rows:GroundingRecord[]) => grounding.set(number,rows);
+    const result = live ? await runLive(pool,db,owner.id,hash(JSON.stringify(key)),text,context,record,ground) :
+      runPreparedQuotationFixture(binding.fixture_id,rawText,text,context,record,ground).result;
+    const provider = live ? anthropicProvider : fixtureProvider;
+    const model = live ? anthropicModel : fixtureModel;
     const reason = result.status==="manual_fallback" ? result.reason : null;
     const {rows:[saved]} = await db.query<{id:string}>(
       `INSERT INTO sewrelay.extraction_raw_runs(owner_id,evidence_id,decision_set_hash,prepared_input_hash,prompt_hash,
@@ -238,14 +294,14 @@ export async function processRawQuotationFixtureForSession(pool:Pool, token:unkn
       `INSERT INTO sewrelay.extraction_raw_run_evidence(owner_id,run_id,prepared_input_hash,prompt_hash,attempt_count,outcome,
         provider,model,prepared_input,attempt_log,suggestion,guidance) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
       [owner.id,saved!.id,integrity.preparedInputHash,integrity.promptHash,result.attempts,result.status,
-       fixtureProvider,fixtureModel,text,JSON.stringify(attemptLog),result.status==="suggested" ? result.suggestion : null,
+       provider,model,text,JSON.stringify(attemptLog),result.status==="suggested" ? result.suggestion : null,
        "guidance" in result ? result.guidance : null],
     );
     for (const attempt of attemptLog) {
       await db.query(
         `INSERT INTO sewrelay.extraction_raw_attempts(owner_id,run_id,evidence_id,prompt_hash,attempt_count,provider,model,
           attempt_number,outcome,error_code,sanitized_output,recorded_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-        [owner.id,saved!.id,request.evidenceId,integrity.promptHash,result.attempts,fixtureProvider,fixtureModel,
+        [owner.id,saved!.id,request.evidenceId,integrity.promptHash,result.attempts,provider,model,
          attempt.number,attempt.outcome,attempt.outcome==="accepted" ? null : attempt.outcome,attempt.output,attempt.recordedAt],
       );
       for (const claim of grounding.get(attempt.number) ?? []) {
@@ -317,7 +373,7 @@ export async function readExtractionRunForSession(db:Database, token:unknown, or
     else if (!currentQuote) statusReason = "quotation_revision_changed";
     else if (hashDecisionSet(effectiveDecisions)!==record.decisionSetHash) statusReason = "decision_set_changed";
     else if (record.maskingVersion!==maskingVersion) statusReason = "masking_version_changed";
-    else if (record.promptHash!==fixturePromptHash) statusReason = "prompt_hash_changed";
+    else if (record.promptHash!==(record.details?.provider===anthropicProvider ? livePromptHash : fixturePromptHash)) statusReason = "prompt_hash_changed";
     return {...record,status:statusReason==="unchanged" ? "current" : "superseded",statusReason};
   } catch (error) {
     throw safeExtractionError(error);

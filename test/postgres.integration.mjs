@@ -2099,3 +2099,76 @@ test("raw runs: incomplete hold has zero calls and changed decision invalidates 
   assert.equal((await c.process(latest)).preparedInputHash,latest.preparedInputHash);
   assert.equal(await count(),2);
 });
+
+test("live extraction denies other owners, binds prepared text and allows two recorded attempts", async () => {
+  const { mutateExtractionForSession } = await import("../server/extraction/owner-review.ts");
+  const {anthropicModel} = await import("../server/extraction/anthropic.ts");
+  const keys = ["SEWRELAY_LIVE_AI","SEWRELAY_LIVE_AI_OWNER","SEWRELAY_LIVE_AI_DAILY_CAP","SEWRELAY_ANTHROPIC_API_KEY"];
+  const original = keys.map(key => process.env[key]);
+  const transport = globalThis.fetch;
+  const candidate = await setupSourcing();
+  const prefix = "Vendor: Previously unseen synthetic fabric supplier\n";
+  const fixture = recordedFixture("synthetic-one-retry");
+  const source = prefix + fixture.source;
+  const grounded = JSON.parse(fixture.responses[1]);
+  for (const claim of Object.values(grounded.fields)) { claim.start+=prefix.length; claim.end+=prefix.length; }
+  const {quoteId} = await recordQuoteForSession(app,token,comparableQuote(candidate.id,{"Forwarded quotation":source}));
+  const fields = {Order:candidate.id,Quote:quoteId};
+  const form = (command,extra={}) => {
+    const data = new FormData();
+    for (const [name,value] of Object.entries({...fields,Command:command,...extra})) data.set(name,value);
+    return data;
+  };
+  try {
+    for (const [i,value] of ["1",owners[0],"2","synthetic-test-key"].entries()) process.env[keys[i]]=value;
+    let calls = 0;
+    globalThis.fetch = async (url,options) => {
+      calls++;
+      assert.equal(url,"https://api.anthropic.com/v1/messages");
+      assert.equal(JSON.parse(options.body).messages[0].content,source);
+      return new Response(JSON.stringify({model:anthropicModel,stop_reason:"end_turn",
+        usage:{input_tokens:500,output_tokens:100},content:[{type:"text",text:calls===1 ? "{}" : JSON.stringify(grounded)}]}));
+    };
+    await assert.rejects(mutateExtractionForSession(app,otherToken,form("consent-local",{"External provider":"anthropic"})));
+    await mutateExtractionForSession(app,token,form("consent-manual"));
+    await assert.rejects(mutateExtractionForSession(app,token,form("start")),/Record local fixture consent first/);
+    await mutateExtractionForSession(app,token,form("consent-local",{"External provider":"anthropic"}));
+    const opened = await mutateExtractionForSession(app,token,form("start"));
+    const prepared = await extractionService.prepareRawQuotationInputForSession(app,token,candidate.id,opened.evidenceId);
+    assert.equal(prepared.status,"ready");
+    assert.equal(calls,0);
+    const request = {...prepared,orderId:candidate.id,evidenceId:opened.evidenceId};
+    await assert.rejects(extractionService.processRawQuotationFixtureForSession(app,token,{...request,preparedInputHash:"stale"}),/Prepared input changed/);
+    assert.equal(calls,0);
+    const result = await extractionService.processRawQuotationFixtureForSession(app,token,request);
+    assert.equal(result.outcome,"suggested");
+    assert.equal(result.attempts,2);
+    assert.equal(calls,2);
+    const record = await extractionService.readExtractionRunForSession(app,token,candidate.id,result.id);
+    assert.equal(record.details.provider,"anthropic");
+    assert.equal(record.details.attemptRecords.length,2);
+    assert.equal((await extractionService.processRawQuotationFixtureForSession(app,token,request)).id,result.id);
+    assert.equal(calls,2);
+    const denied = await app.query("SELECT sewrelay.reserve_ai_call(2,$1,1) AS id",["a".repeat(64)]);
+    assert.equal(denied.rows[0].id,null);
+    await assert.rejects(app.query("DELETE FROM sewrelay.ai_call_reservations"),{code:"42501"});
+    await mutateExtractionForSession(app,token,form("consent-manual"));
+  } finally {
+    globalThis.fetch=transport;
+    for (const [i,key] of keys.entries()) {
+      if (original[i]===undefined) delete process.env[key];
+      else process.env[key]=original[i];
+    }
+  }
+});
+
+test("durable AI reservations serialize concurrent callers and preserve the lifetime budget", async () => {
+  const reserve = async key => (await app.query("SELECT sewrelay.reserve_ai_call(70,$1,1) AS id",[key])).rows[0].id;
+  const reserved = await Promise.all(Array.from({length:30},(_,i)=>reserve(i.toString(16).padStart(64,"b"))));
+  assert.equal(reserved.filter(Boolean).length,24);
+  assert.equal(await reserve("c".repeat(64)),null);
+  await app.query("SELECT sewrelay.settle_ai_call($1,1000)",[reserved.find(Boolean)]);
+  const released = await reserve("d".repeat(64));
+  assert.ok(released);
+  assert.equal(await reserve("d".repeat(64)),null);
+});

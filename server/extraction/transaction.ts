@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from "pg";
 const publicErrors = new Set(["unauthorized","Order unavailable","Order revision changed","Current quotation revision required",
   "Fixture evidence changed","Recorded suggestion changed","Review unavailable","Review revision changed",
   "Invalid owner decision","Owner decision conflict","Raw evidence hash mismatch","Invalid decision supersession",
-  "External AI confirmation required","Prepared input changed"]);
+  "External AI confirmation required","Prepared input changed","Live extraction unavailable"]);
 export class ExtractionReviewError extends Error {}
 
 export function safeExtractionError(error: unknown) {

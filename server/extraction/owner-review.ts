@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 import { requireOwner } from "../foundation.ts";
 import { readOwnerOrder, reviseQuoteForSession, type QuoteDetail } from "../intake.ts";
 import { atomicAmount, displayAmount, isOrderId } from "../intake-input.ts";
+import { liveBinding, liveConfig, livePromptHash } from "./anthropic.ts";
 import { detectsFixtureInjection, quotationFixtureOptions, recordedFixture } from "./provider.ts";
 import { prepareRawQuotationInputForSession, processRawQuotationFixtureForSession, readExtractionRunForSession,
   readRawQuotationReviewForSession, recordRawQuotationDecisionForSession, startRawQuotationExtractionForSession } from "./service.ts";
@@ -112,7 +113,7 @@ export async function readExtractionWorkspace(db:Pool,token:unknown,orderId:stri
   )).rows[0]?.recorded_at : undefined;
   return {record,quote,source,consent:consentRecord,run,runs,ambiguity,prepared,decisions,claims,sent,reviewIssue,
     blockedSupplierInput:!run && detectsFixtureInjection(source),
-    fixtureOptions:quotationFixtureOptions(quote.source_text ?? "")};
+    preparedLive:prepared?.status==="ready" && prepared.promptHash===livePromptHash, liveAvailable:liveConfig(owner.id)!==null, fixtureOptions:quotationFixtureOptions(quote.source_text ?? "")};
 }
 
 function dateInput(value:Date) { return value.toISOString().slice(0,16); }
@@ -136,7 +137,7 @@ function acceptedValue(run:Run,source:string,field:Field,quote:QuoteDetail) {
 }
 
 const publicFailures = new Set(["Invalid owner decision","External AI confirmation required","Invalid decision supersession",
-  "Review revision changed","Prepared input changed"]);
+  "Review revision changed","Prepared input changed","Live extraction unavailable"]);
 
 export async function mutateExtractionForSession(pool:Pool,token:unknown,form:FormData) {
   const owner = await requireOwner(pool,token);
@@ -145,17 +146,21 @@ export async function mutateExtractionForSession(pool:Pool,token:unknown,form:Fo
   let evidenceId = short(form,"Evidence"), runId = short(form,"Run");
   const result = () => ({orderId,quoteId,evidenceId,runId,command});
   if (command==="consent-local" || command==="consent-manual") {
+    const live = command==="consent-local" && short(form,"External provider")==="anthropic";
+    if (live && !liveConfig(owner.id)) stop("Live extraction unavailable. Use manual entry.");
     await pool.query("INSERT INTO sewrelay.extraction_consents(owner_id,version,choice) VALUES($1,$2,$3)",
-      [owner.id,consentVersion,command==="consent-local" ? "local_fixture" : "manual_entry"]);
+      [owner.id,live ? "anthropic-consent/v1" : consentVersion,live ? "anthropic_live" : command==="consent-local" ? "local_fixture" : "manual_entry"]);
     return result();
   }
   if (command==="start" || command==="span" || command==="run") {
-    if ((await consent(pool,owner.id))?.choice!=="local_fixture") stop("Record local fixture consent first, or use manual entry.");
+    const choice = (await consent(pool,owner.id))?.choice;
+    const live = choice==="anthropic_live" && liveConfig(owner.id)!==null;
+    if (!live && choice!=="local_fixture") stop("Record local fixture consent first, or use manual entry.");
     if (record.order.state!=="sourcing" || quote.order_revision!==record.order.revision) stop("Use the current sourcing quotation.");
     if (command==="start") {
-      const fixtureId = short(form,"Fixture");
+      const fixtureId = live ? liveBinding : short(form,"Fixture");
       if (quote.source_text && detectsFixtureInjection(quote.source_text)) stop("Possible injection in the supplier text. Use manual entry.");
-      if (recordedFixture(fixtureId)?.source!==quote.source_text) stop("No matching recorded fixture. Use manual entry.");
+      if (!live && recordedFixture(fixtureId)?.source!==quote.source_text) stop("No matching recorded fixture. Use manual entry.");
       const opened = await startRawQuotationExtractionForSession(pool,token,{orderId,quoteId,expectedRevision:record.order.revision,
         expectedQuoteRevision:quote.revision,fixtureId});
       if (!("evidenceId" in opened)) stop("This quotation could not be prepared. Use manual entry.");

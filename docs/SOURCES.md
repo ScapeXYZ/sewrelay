@@ -116,3 +116,10 @@ The review date records when each URL was checked. A reviewed landing page suppo
 - [Approved Figma landing frame](https://www.figma.com/design/MRWQMd3GrHIBDRUM9EUiUP?node-id=1-20). The frame supplies the layout, green and cream palette, Source Sans 3 typography, workflow preview and control cards. The file contains a desktop landing frame and no mobile landing frame.
 - [Next.js CSS Modules](https://nextjs.org/docs/app/getting-started/css#css-modules) and [local font optimization](https://nextjs.org/docs/app/getting-started/fonts#local-fonts). Reviewed for pinned Next.js 16.4.6 and checked against the installed CSS implementation and existing local font setup.
 - The project brief mentions a selected MotionSites reference without identifying the specific example. Source Sans 3 remains self-hosted for the entire landing page.
+
+
+## Anthropic quotation adapter
+
+- [Messages API](https://platform.claude.com/docs/en/api/messages/create) and [structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs). The direct API accepts the 2023-06-01 version header and structured JSON via output_config.format. Local field and grounding validation still applies.
+- [Haiku 4.5 model](https://platform.claude.com/docs/en/models/haiku-4-5/overview), [pricing](https://platform.claude.com/docs/en/about-claude/pricing), and [deprecation policy](https://platform.claude.com/docs/en/about-claude/model-deprecations). Direct snapshot claude-haiku-4-5-20251001, 200,000-token context, $1 input and $5 output per million tokens, standard mode. The owner must verify availability and rates at activation. No SDK or third-party dependency was introduced.
+- [Activation and manual evaluation](runbooks/live-ai-extraction.md). Open verification items are real pinned-model availability for the dedicated workspace, provider billing reconciliation and live grounding quality across unfamiliar synthetic quotations.
