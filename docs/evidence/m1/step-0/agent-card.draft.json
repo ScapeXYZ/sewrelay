@@ -1,7 +1,7 @@
 {
   "type": "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
   "name": "SewRelay",
-  "description": "A local production and procurement workspace for comparing supplier quotations, checking owner-set spending limits, and recording human sourcing decisions. Financial execution is disabled. Pilot stage. No independent pilot was secured.",
+  "description": "SewRelay is a hosted production and procurement workspace at https://sewrelay.185.7.81.139.sslip.io. Owners enter supplier quotations manually, compare costs against owner-set spending limits, and record human sourcing decisions. Judges can browse read-only synthetic examples. Live AI and financial execution are disabled. Pilot stage. No independent pilot was secured.",
   "image": "https://raw.githubusercontent.com/ScapeXYZ/sewrelay/cc0aa80494ce1a1b2089381abfaaa493964a732c/app/favicon.ico",
   "services": [
     {
