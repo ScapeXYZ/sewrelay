@@ -13,9 +13,27 @@ const settings = {
 export const openaiPromptHash = createHash("sha256").update(JSON.stringify([settings,liveQuotationTextInstructions])).digest("hex");
 
 export type OpenAIUsage = { promptTokens:number; completionTokens:number; cacheWriteTokens:number; ledgerMicrousd:number };
+export type OpenAIRejection = {
+  category:"invalid_api_key"|"ip_not_authorized"|"authentication_rejected_unspecified"|"provider_http_rejection";
+  requestId?:string;
+};
+
+async function rejection(response:Response):Promise<OpenAIRejection> {
+  let category:OpenAIRejection["category"] = response.status===401 ?
+    "authentication_rejected_unspecified" : "provider_http_rejection";
+  if (response.status===401) {
+    try {
+      const code:unknown = (await response.json())?.error?.code;
+      if (code==="invalid_api_key" || code==="ip_not_authorized") category=code;
+    } catch { /* Keep the fixed fallback category for malformed responses. */ }
+  }
+  const requestId = response.headers.get("x-request-id");
+  return requestId && /^req_[a-f0-9]{32}$/u.test(requestId) ? {category,requestId} : {category};
+}
 
 export async function requestOpenAI(config:LiveConfig|null,text:string,ledger:LiveLedger,transport=fetch,
-  onDispatch=()=>{},onStatus:(status:number)=>void=()=>{},onUsage:(usage:OpenAIUsage)=>void=()=>{}) {
+  onDispatch=()=>{},onStatus:(status:number)=>void=()=>{},onUsage:(usage:OpenAIUsage)=>void=()=>{},
+  onRejection:(diagnostic:OpenAIRejection)=>void=()=>{}) {
   if (!config || !text || text.length>8000 || detectsFixtureInjection(text) || containsWalletMaterial(text)) return null;
   try {
     const reservation = await ledger.reserve(config.dailyCap);
@@ -29,7 +47,10 @@ export async function requestOpenAI(config:LiveConfig|null,text:string,ledger:Li
       ]}),
     });
     onStatus(response.status);
-    if (!response.ok) return null;
+    if (!response.ok) {
+      onRejection(await rejection(response));
+      return null;
+    }
     const result = await response.json();
     if (result?.model!==openaiModel) return null;
     const input = result.usage?.prompt_tokens;

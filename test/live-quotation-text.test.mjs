@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { detectsFixtureInjection, recordedFixture } from "../server/extraction/provider.ts";
 import { maskExtractionInput } from "../server/extraction/masking.ts";
-import { parseLiveQuotationText } from "../server/extraction/contract.ts";
+import { liveQuotationFieldShape, parseLiveQuotationText } from "../server/extraction/contract.ts";
 import * as grounding from "../server/extraction/grounding.ts";
 
 const context={orderId:"73e71b31-535f-4350-b997-36ff8326d355",orderRevision:1,
@@ -42,4 +42,11 @@ test("The live wire parser rejects old claims, extra fields and empty text", () 
   assert.throws(()=>parseLiveQuotationText(original),{path:"suggestion.fields.materials"});
   assert.throws(()=>parseLiveQuotationText({...payload,fields:{...payload.fields,extra:"other"}}),{path:"suggestion.fields"});
   assert.throws(()=>parseLiveQuotationText({...payload,fields:{...payload.fields,materials:""}}),{path:"suggestion.fields.materials"});
+});
+
+test("Invalid labor shape metadata retains only a fixed category", () => {
+  for (const [labor,shape] of [["","empty_string"],["a".repeat(401),"overlength_string"],
+    ["synthetic\ncontent","control_character"],[{text:"synthetic content"},"non_string"]]) {
+    assert.equal(liveQuotationFieldShape({fields:{labor}},"labor"),shape);
+  }
 });

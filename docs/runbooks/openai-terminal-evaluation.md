@@ -11,7 +11,11 @@ Set-Location -LiteralPath 'C:/Users/USER/.codex/worktrees/363e/sewrelay'
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\openai-eval.ps1 -Mode Migrate
 ```
 
-In the private server terminal where SEWRELAY_OPENAI_API_KEY is already configured, run:
+In the private server terminal, use the Windows account that saved `%LOCALAPPDATA%\SewRelay\openai-key.dpapi`. The launcher reads that file after the build and owner activation prompt, then supplies the credential to Next.js.
+
+Credential-inheritance gap confirmed; not proven to have caused the historical 401. HTTP 401 stops the run after one dispatch, records manual fallback and leaves the reservation pending reconciliation. The owner-only attempt evidence can show a fixed provider error category and validated request ID.
+
+For historical reference, the server command is:
 
 ```powershell
 Set-Location -LiteralPath 'C:/Users/USER/.codex/worktrees/363e/sewrelay'
@@ -40,3 +44,17 @@ Offline preparation check:
 ```powershell
 node.exe scripts/openai-eval.mjs --check
 ```
+
+## Proposed three-case retest — prepared offline, approval pending
+
+The historical failure and journal remain closed. The new ControlledRetest mode runs only the original Nigerian quotation, USD quotation and Pidgin stock cases, preserves the lifetime ledger, and records a separate openai-luna-controlled-retest-2 journal and report. It cannot continue into the full corpus.
+
+Provide a private JSON object mapping exactly synthetic-nigerian-quote, synthetic-usd-quote and synthetic-pidgin-stock to three distinct, fresh quotation UUIDs on their original synthetic orders. Each quotation must be revision 1, unprocessed, owned by the configured evaluation owner, and have byte-identical original quotation source. Reuse the existing isolated database and private DPAPI credential procedure. Do not replay migrations or reset the ledger.
+
+After separate approval, use openai-eval.ps1 -Mode Serve in the private server terminal, and openai-eval.ps1 -Mode ControlledRetest -QuoteManifest <private JSON path> in the runner terminal. Follow the existing explicit enablement, consent, dashboard and per-case SEND prompts. Stop on the first failed case.
+
+The original request and quotation_text_v1 prompt are retained. The wire schema permits an empty string, and the prompt requests one for unavailable facts, while local validation rejects empty, overlength and control-character strings. These are possible explanations for labor/schema_invalid_shape even after strict provider schema compliance. A non-string value would instead violate the wire schema. The historical raw response was deliberately not stored, so the precise cause is unknown.
+
+Only exact matches to the three synthetic inputs can accumulate the additional finite schemaShape categories. The diagnostic records the allowlisted field and shape category only. It retains no raw provider content, values, customer data, API keys or reasoning.
+
+The six-attempt planning estimate is USD 0.016896 (USD 0.002816 per attempt at 4096 input and 4096 completion tokens, pricing all input at the cache-write rate with a 10% premium). The existing lifetime evaluation ceiling remains USD 0.49 inclusive of previous spend. Each call must fit a USD 0.292130 reservation, so before any new call the OpenAI ledger must be at or below USD 0.197870, with additional independent daily and combined-budget checks. No project balance or model entitlement was inspected. [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) · [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)

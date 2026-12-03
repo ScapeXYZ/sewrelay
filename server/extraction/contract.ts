@@ -108,3 +108,14 @@ export function parseLiveQuotationText(output:unknown) {
   return object({kind:parser({type:"string",const:"quotation"},fixtureContract.outputSchema.claim),fields:object(fields)})(output,"suggestion")
     .fields as Record<QuotationRole,string>;
 }
+
+export function liveQuotationFieldShape(output:unknown, field:QuotationRole) {
+  const fields = (output as {fields?:Partial<Record<QuotationRole,unknown>>} | null)?.fields;
+  const value = fields?.[field];
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  if (typeof value !== "string") return "non_string";
+  if (value.length === 0) return "empty_string";
+  if (value.length > 400) return "overlength_string";
+  return /\p{C}/u.test(value) ? "control_character" : "other_invalid_string";
+}

@@ -5,7 +5,7 @@ import { requireOwner } from "../foundation.ts";
 import { isOrderId } from "../intake-input.ts";
 import { GroundingError, hasInjectionClaim, LiveQuotationGroundingError, missingInformation, verifyLiveQuotationText, verifySuggestion,
   type GroundingRecord, type Failure, type ExtractionContext } from "./grounding.ts";
-import { fixtureContract, parseFixtureOutput, parseLiveQuotationText, quotationRoles } from "./contract.ts";
+import { fixtureContract, liveQuotationFieldShape, parseFixtureOutput, parseLiveQuotationText, quotationRoles } from "./contract.ts";
 import { containsWalletMaterial } from "./anthropic.ts";
 import { configuredProvider, liveProviderByBinding, liveProviderById } from "./live-providers.ts";
 import { maskExtractionInput, maskingVersion } from "./masking.ts";
@@ -122,10 +122,12 @@ async function runLive(pool:Pool,db:Database,ownerId:string,providerId:string,ru
   while (attempts<2) {
     const previously = attempts;
     let providerStatus:number|undefined;
+    let providerRejection:ValidationAttempt["providerRejection"];
     let schemaValid:boolean|undefined;
     let usage:ValidationAttempt["usage"];
     const inspectSchema = providerId==="groq" || providerId==="openai";
     let diagnostic:ValidationAttempt["diagnostic"];
+    let schemaShape:ValidationAttempt["schemaShape"];
     let field:ValidationAttempt["field"];
     let flagged = false;
     const audit = (outcome:ValidationAttempt["outcome"]) => record({
@@ -134,13 +136,16 @@ async function runLive(pool:Pool,db:Database,ownerId:string,providerId:string,ru
         ...(usage===undefined ? {} : {usage}),
         ...(field===undefined ? {} : {field}),
         ...(diagnostic===undefined ? {} : {diagnostic}),
+        ...(schemaShape===undefined ? {} : {schemaShape}),
         ...(providerStatus===undefined ? {} : {providerStatus}),
+        ...(providerRejection===undefined ? {} : {providerRejection}),
         ...(schemaValid===undefined ? {} : {schemaValid}),
       } : {}),
     });
     const active = await allowLive(db,ownerId,providerId);
     const response = active ? await active.provider.request(active.config,text,ledger,fetch,
-      ()=>{attempts++;},status=>{providerStatus=status;},value=>{usage=value;}) : null;
+      ()=>{attempts++;},status=>{providerStatus=status;},value=>{usage=value;},
+      diagnostic=>{providerRejection=diagnostic;}) : null;
     if (previously===attempts) break;
     let output:unknown;
     let liveText:ReturnType<typeof parseLiveQuotationText>|undefined;
@@ -162,6 +167,11 @@ async function runLive(pool:Pool,db:Database,ownerId:string,providerId:string,ru
             if (error instanceof ValidationError) field = quotationRoles.find(role=>error.path===`suggestion.fields.${role}`);
             diagnostic = issue==="required data field" ? "schema_missing_field" :
               issue==="unexpected field" ? "schema_extra_field" : "schema_invalid_shape";
+            if (!flagged && field && diagnostic==="schema_invalid_shape" &&
+              ["synthetic-nigerian-quote","synthetic-usd-quote","synthetic-pidgin-stock"]
+                .some(id=>recordedFixture(id)?.source===text)) {
+              schemaShape = liveQuotationFieldShape(output,field);
+            }
           }
           if (!flagged) throw new GroundingError("schema_invalid");
         }

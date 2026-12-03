@@ -1,4 +1,7 @@
-﻿param([Parameter(Mandatory)][ValidateSet('Migrate','Serve','Run')] [string]$Mode)
+﻿param(
+  [Parameter(Mandatory)][ValidateSet('Migrate','Serve','Run','ControlledRetest','SingleCaseRetest')] [string]$Mode,
+  [string]$QuoteManifest
+)
 $ErrorActionPreference='Stop'
 Set-Location -LiteralPath (Join-Path $PSScriptRoot '..')
 $evalRoot=Join-Path $env:LOCALAPPDATA 'SewRelay/groq-eval-20261201'
@@ -56,36 +59,60 @@ if ($Mode -eq 'Migrate') {
   return
 }
 if ($Mode -eq 'Serve') {
-  if ([string]::IsNullOrWhiteSpace($env:SEWRELAY_OPENAI_API_KEY)) { throw 'Configure SEWRELAY_OPENAI_API_KEY privately in this server session.' }
   $priorDatabase=$env:SEWRELAY_DATABASE_URL
+  $priorKey=$env:SEWRELAY_OPENAI_API_KEY
   $appPassword=[Uri]::EscapeDataString((Read-EvalCredential 'app'))
   $env:SEWRELAY_DATABASE_URL="postgresql://sewrelay_eval_app:${appPassword}@127.0.0.1:55496/sewrelay_groq_evaluation"
   Remove-Variable appPassword
   try {
     $env:SEWRELAY_LIVE_AI='0'
+    Remove-Item Env:SEWRELAY_OPENAI_API_KEY -ErrorAction SilentlyContinue
     $env:SEWRELAY_LIVE_AI_PROVIDER='openai'
     $env:SEWRELAY_LIVE_AI_OWNER='ccc194a1-86da-4c77-b761-675ff2d1ef22'
     $env:SEWRELAY_LIVE_AI_DAILY_CAP='40'
     npm.cmd run build
     if ($LASTEXITCODE) { throw 'Build failed.' }
     if ((Read-Host 'Type ENABLE SYNTHETIC OPENAI after confirming project access, existing credit and auto-recharge off') -cne 'ENABLE SYNTHETIC OPENAI') { return }
+    $secureKey=$null
+    try {
+      $keyFile=Join-Path $env:LOCALAPPDATA 'SewRelay/openai-key.dpapi'
+      $secureKey=ConvertTo-SecureString (Get-Content -Raw -LiteralPath $keyFile).Trim()
+      $selectedKey=[Net.NetworkCredential]::new('', $secureKey).Password
+      if (!$selectedKey -or $selectedKey -match '\s') { throw 'Invalid credential format.' }
+      $env:SEWRELAY_OPENAI_API_KEY=$selectedKey
+    } catch {
+      throw 'Cannot load a nonempty, whitespace-free OpenAI credential from the private DPAPI file.'
+    } finally {
+      Remove-Variable selectedKey -ErrorAction SilentlyContinue
+      if ($null -ne $secureKey) { $secureKey.Dispose() }
+    }
     $env:SEWRELAY_LIVE_AI='1'
     npm.cmd start -- --port 3018
     if ($LASTEXITCODE) { throw 'Evaluation server exited unsuccessfully.' }
   } finally {
     $env:SEWRELAY_LIVE_AI='0'
     $env:SEWRELAY_DATABASE_URL=$priorDatabase
+    $env:SEWRELAY_OPENAI_API_KEY=$priorKey
   }
   return
 }
 
-if ([Console]::IsInputRedirected) { throw 'Run mode requires an interactive owner terminal.' }
+if ([Console]::IsInputRedirected) { throw 'Evaluation requires an interactive owner terminal.' }
+$priorManifest=$env:SEWRELAY_EVAL_CONTROLLED_QUOTES
+$runnerArgs=@()
+if ($Mode -in 'ControlledRetest','SingleCaseRetest') {
+  if (!$QuoteManifest) { throw 'Provide the private quotation ID manifest for this retest mode.' }
+  $env:SEWRELAY_EVAL_CONTROLLED_QUOTES=(Resolve-Path -LiteralPath $QuoteManifest).Path
+  $runnerArgs=@('--controlled-retest')
+  if ($Mode -eq 'SingleCaseRetest') { $runnerArgs=@('--single-case-retest') }
+}
 try {
   $env:SEWRELAY_EVAL_OWNER_PASSWORD=Read-EvalCredential 'owner-login'
   $env:SEWRELAY_EVAL_JUDGE_PASSWORD=Read-EvalCredential 'judge-login'
   $env:SEWRELAY_EVAL_DB_PASSWORD=Read-EvalCredential 'db-owner'
-  node.exe scripts/openai-eval.mjs
+  node.exe scripts/openai-eval.mjs @runnerArgs
   if ($LASTEXITCODE) { throw 'Evaluation stopped. See the terminal and local report.' }
 } finally {
+  $env:SEWRELAY_EVAL_CONTROLLED_QUOTES=$priorManifest
   Remove-Item Env:SEWRELAY_EVAL_OWNER_PASSWORD,Env:SEWRELAY_EVAL_JUDGE_PASSWORD,Env:SEWRELAY_EVAL_DB_PASSWORD -ErrorAction SilentlyContinue
 }

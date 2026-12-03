@@ -205,6 +205,8 @@ export default async function ExtractionPage({params,searchParams}:{
             <h3>Attempt {attempt.number}</h3>
             {audit && <p>Outcome {audit.outcome}. Schema {audit.schemaValid===true ? "valid" : audit.schemaValid===false ? "invalid" : "unavailable"}.
               {typeof audit.providerStatus==="number" && " HTTP "+audit.providerStatus+"."}
+              {audit.providerRejection && " Provider error "+audit.providerRejection.category+"."}
+              {audit.providerRejection?.requestId && " Request ID "+audit.providerRejection.requestId+"."}
               {audit.diagnostic && " Diagnostic "+audit.diagnostic+"."}</p>}
             {attempt.grounding.filter(claim=>claim.outcome!=="accepted").map(claim=><div key={claim.field+"-"+claim.claimIndex}>
               <p><strong>{reviewFields[claim.field as keyof typeof reviewFields] ?? "Unrecognized field"}:</strong>{" "}

@@ -6,6 +6,24 @@ import { recordedFixture } from "../server/extraction/provider.ts";
 import { fixtureContract, liveQuotationTextInstructions, parseLiveQuotationText } from "../server/extraction/contract.ts";
 import { verifyLiveQuotationText } from "../server/extraction/grounding.ts";
 
+test("OpenAI 401 diagnostics expose only allowlisted codes and validated request IDs and leave the hold pending", async () => {
+  const id = "req_0123456789abcdef0123456789abcdef";
+  for (const [code, requestId, expected] of [
+    ["invalid_api_key", id, { category:"invalid_api_key", requestId:id }],
+    ["ip_not_authorized", "req_private-secret", { category:"ip_not_authorized" }],
+    ["synthetic-secret", "req_private-secret", { category:"authentication_rejected_unspecified" }],
+  ]) {
+    const events = [];
+    const ledger = {reserve:async()=>{events.push("reserved");return "hold";},settle:async()=>assert.fail("401 settled")};
+    const output = await requestOpenAI({key:"offline",dailyCap:1},"Synthetic quote",ledger,
+      async()=>Response.json({error:{code,message:"synthetic-secret"}}, {status:401,headers:{"x-request-id":requestId}}),
+      ()=>events.push("dispatch"), status=>events.push(status), ()=>assert.fail("401 recorded usage"),
+      diagnostic=>events.push(diagnostic));
+    assert.equal(output,null);
+    assert.deepEqual(events,["reserved","dispatch",401,expected]);
+  }
+});
+
 test("OpenAI uses an exact strict, storage-disabled request and returns only completion content", async () => {
   const fixture = recordedFixture("synthetic-nigerian-quote");
   const events = [];

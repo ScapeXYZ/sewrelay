@@ -42,7 +42,15 @@ assert.ok(40*estimatePerAttempt <= 500000);
 const controlledIds = ["synthetic-nigerian-quote","synthetic-usd-quote","synthetic-pidgin-stock"];
 const controlled = cases.filter(item=>controlledIds.includes(item.fixture.id));
 assert.equal(controlled.length,3);
-const executionOrder = [...controlled,...cases.filter(item=>!controlled.includes(item))];
+const controlledOnly = process.argv.includes("--controlled-retest");
+const singleCase = process.argv.includes("--single-case-retest");
+assert.ok(!(controlledOnly && singleCase),"Select one retest mode");
+const singleCaseId = "synthetic-nigerian-quote";
+const singleQuoteId = "f651457f-c207-41ff-9c17-011125b8fc44";
+const retestOnly = controlledOnly || singleCase;
+const retestCases = singleCase ? controlled.filter(({fixture})=>fixture.id===singleCaseId) : controlled;
+const executionOrder = retestOnly ? retestCases : [...controlled,...cases.filter(item=>!controlled.includes(item))];
+const groundedTarget = singleCase ? 6 : controlledOnly ? 18 : 66;
 
 const decode = value => value.replace(/&(amp|quot|lt|gt|#x27|#39|#10|#13);/g,(_,entity)=>
   ({amp:"&",quot:'"',lt:"<",gt:">","#x27":"'","#39":"'","#10":"\n","#13":"\r"})[entity]);
@@ -89,11 +97,11 @@ async function login(email,password) {
 function pathOf(url) { return url.pathname+url.search; }
 
 function renderReport(state) {
-  const rows = cases.map(({fixture,mode,expected})=>{
+  const rows = (retestOnly ? retestCases : cases).map(({fixture,mode,expected})=>{
     const item=state.results[fixture.id];
     const outcomes=item?.attemptLog?.map(a=>[
       "HTTP "+(a.http??"unknown"),a.schema===null ? "schema unknown" : "schema "+(a.schema ? "valid" : "invalid"),
-      a.outcome,a.diagnostic && [a.field,a.diagnostic].filter(Boolean).join("/"),a.usage && `tokens ${a.usage.prompt}/${a.usage.completion} (cache-write ${a.usage.cacheWrites})`,
+      a.outcome,a.diagnostic && [a.field,a.diagnostic,a.schemaShape].filter(Boolean).join("/"),a.usage && `tokens ${a.usage.prompt}/${a.usage.completion} (cache-write ${a.usage.cacheWrites})`,
       a.usage && `ledger $ ${(a.usage.microusd/1e6).toFixed(6)}`,
     ].filter(Boolean).join(", ")).join("; ") || "—";
     return `| ${fixture.id} | ${mode} | ${item?.status??"pending"} | ${item?.run??"—"} | ${item?.reason??"—"} | ${outcomes} | ${expected ? (item?.correct??0)+"/6" : "—"} | ${item?.actual===undefined ? "—" : "$"+item.actual.toFixed(6)} |`;
@@ -105,7 +113,7 @@ function renderReport(state) {
   const correct=results.reduce((sum,item)=>sum+(item.correct??0),0);
   return [
     "# GPT-6 Luna synthetic extraction evaluation", "", `Started ${state.started}. Commit ${state.commit}. Model ${model}. Contract ${liveQuotationTextVersion}.`,
-    "", `Grounded fields: ${correct}/66. Schema valid: ${valid}/${attempts.length-unknown} measured and ${valid}/${attempts.length} dispatched. Schema unavailable: ${unknown}. Missing usage: ${attempts.filter(a=>!a.usage).length}.`,
+    "", `Grounded fields: ${correct}/${groundedTarget}. Schema valid: ${valid}/${attempts.length-unknown} measured and ${valid}/${attempts.length} dispatched. Schema unavailable: ${unknown}. Missing usage: ${attempts.filter(a=>!a.usage).length}.`,
     "", `Status: ${state.status}. Latest project dashboard spend (owner reported): ${state.actual===undefined ? "pending" : "$"+state.actual.toFixed(6)}.`,
     "", "Usage columns are provider-reported input/completion tokens. Ledger costs include conservative pricing. Dashboard values are cumulative project spend reported by the owner. Pending cases are not live results.",
     "", "| Case | Mode | Status | Local run | Fallback | Attempt evidence | Grounded fields | Dashboard spend |",
@@ -113,8 +121,10 @@ function renderReport(state) {
   ].join("\n");
 }
 const reportDir = "docs/evidence/ai-eval";
-const journal = reportDir+"/openai-luna-text-v1.json";
-const report = reportDir+"/openai-luna-text-v1.md";
+const reportStem = reportDir + (singleCase ? "/openai-luna-nigerian-after-401" :
+  controlledOnly ? "/openai-luna-controlled-retest-2" : "/openai-luna-text-v1");
+const journal = reportStem + ".json";
+const report = reportStem + ".md";
 function writeState(state) {
   mkdirSync(reportDir,{recursive:true});
   writeFileSync(journal+".tmp",JSON.stringify(state,null,2)+"\n");
@@ -139,7 +149,21 @@ if (process.argv.includes("--check") || process.argv.includes("--check-http")) {
   const form=renderedForm('<form><input type="hidden" name="$ACTION_ID_sample"/><input type="hidden" name="Prepared input hash" value="a&amp;b"/><button>Send prepared text to OpenAI</button></form>',"Send prepared text to OpenAI");
   assert.equal(form.get("Prepared input hash"),"a&b");
   const sample=renderReport({started:"offline",commit:"offline",status:"pending",results:{}});
-  assert.equal(sample.split("\n").filter(line=>/^\| synthetic-/u.test(line)).length,35);
+  assert.equal(sample.split("\n").filter(line=>/^\| synthetic-/u.test(line)).length,executionOrder.length);
+  if (singleCase) {
+    assert.deepEqual(executionOrder.map(item=>item.fixture.id),[singleCaseId]);
+    assert.match(journal,/nigerian-after-401\.json$/);
+    assert.match(sample,/Grounded fields: 0\/6\./);
+    assert.deepEqual(validateControlledQuotes({[singleCaseId]:singleQuoteId}),{[singleCaseId]:singleQuoteId});
+    assert.throws(()=>validateControlledQuotes({[singleCaseId]:owner}));
+    assert.throws(()=>validateControlledQuotes({[singleCaseId]:singleQuoteId,[controlledIds[1]]:owner}));
+    assert.throws(()=>validateControlledQuotes({}));
+  }
+  if (controlledOnly) {
+    assert.deepEqual(executionOrder.map(item=>item.fixture.id),controlledIds);
+    assert.match(journal,/controlled-retest-2\.json$/);
+    assert.match(sample,/Grounded fields: 0\/18/);
+  }
   console.log("Offline preparation passed: 35 original cases, 20 send-eligible cases, 66 expected grounded fields and exact form/report handling.");
   if (process.argv.includes("--check-http")) await withProduction(undefined,async ({loginHtml})=>{
     assert.ok([...renderedForm(loginHtml,"Sign in").keys()].some(key=>key.startsWith("$ACTION_")));
@@ -151,6 +175,7 @@ if (process.argv.includes("--check") || process.argv.includes("--check-http")) {
 
 async function runEvaluation() {
   if (!process.stdin.isTTY) throw new Error("An interactive owner terminal is required.");
+  const quoteOverrides = retestOnly ? readControlledQuotes(process.env.SEWRELAY_EVAL_CONTROLLED_QUOTES) : null;
   const passwords=[process.env.SEWRELAY_EVAL_OWNER_PASSWORD,process.env.SEWRELAY_EVAL_JUDGE_PASSWORD,process.env.SEWRELAY_EVAL_DB_PASSWORD];
   if (passwords.some(value=>!value)) throw new Error("Start through the private PowerShell wrapper.");
   const [ownerPassword,judgePassword,dbPassword]=passwords;
@@ -215,6 +240,28 @@ async function runEvaluation() {
       if (mode==="order_scope") assert.equal(record.has_quote,false);
       else assert.ok(record.quote_id && record.quote_revision===1 && record.source_hash===sha256(fixture.source),"Original quotation source or revision changed");
     }
+    if (quoteOverrides) {
+      for (const {fixture} of retestCases) {
+        const order = byCase.get(fixture.id);
+        const quoteId = quoteOverrides[fixture.id];
+        assert.notEqual(quoteId,order.quote_id,"Controlled retest requires a fresh quotation");
+        const {rows:[fresh]}=await db.query(`SELECT qr.revision AS quote_revision, e.sha256 AS source_hash,
+          EXISTS (SELECT FROM sewrelay.extraction_raw_inputs i
+            JOIN sewrelay.extraction_raw_runs r ON (r.owner_id,r.evidence_id)=(i.owner_id,i.evidence_id)
+            WHERE (i.owner_id,i.order_id,i.quote_id)=(q.owner_id,q.order_id,q.id)) AS already_run
+          FROM sewrelay.quotations q
+          JOIN LATERAL (SELECT revision,evidence_id FROM sewrelay.quote_revisions
+            WHERE (owner_id,order_id,id)=(q.owner_id,q.order_id,q.id) ORDER BY revision DESC LIMIT 1) qr ON true
+          JOIN sewrelay.quotation_evidence e ON (e.owner_id,e.id)=(q.owner_id,qr.evidence_id)
+          WHERE (q.owner_id,q.order_id,q.id)=($1,$2,$3)`,[owner,order.order_id,quoteId]);
+        const recorded = state.results[fixture.id];
+        assert.ok(fresh && fresh.quote_revision===1 && fresh.source_hash===sha256(fixture.source) &&
+          (!fresh.already_run || recorded?.quoteId===quoteId && recorded?.status==="suggested"),
+        "Retest quotation is not fresh, owner-bound and byte-identical");
+        assert.ok(!recorded || recorded.quoteId===quoteId,"Retest quotation changed during resume");
+        byCase.set(fixture.id,{...order,...fresh,quote_id:quoteId});
+      }
+    }
     const first=byCase.get("synthetic-nigerian-quote");
     const firstPath=`/orders/${first.order_id}/extraction?quote=${first.quote_id}`;
     const ownerCookie=await login("groq-evaluation@example.invalid",ownerPassword);
@@ -224,7 +271,10 @@ async function runEvaluation() {
     const {rows:[judgeQuote]}=await db.query("SELECT order_id,id FROM sewrelay.quotations WHERE owner_id=$1",[judge]);
     const judgeHtml=await page(`/orders/${judgeQuote.order_id}/extraction?quote=${judgeQuote.id}&screen=consent`,judgeCookie);
     if (judgeHtml.includes("Allow OpenAI processing")) throw new Error("Judge live-provider control failed.");
-    console.log("Verified 35 unchanged synthetic cases and the judge control. Estimated 40-attempt maximum at planning token counts: $0.11264.");
+    console.log(singleCase ?
+      "Verified the fresh Nigerian quotation and the judge control. Two-attempt planning estimate: $0.005632." : controlledOnly ?
+      "Verified three fresh quotations and the judge control. Six-attempt planning estimate: $0.016896." :
+      "Verified 35 unchanged synthetic cases and the judge control. Estimated 40-attempt maximum at planning token counts: $0.11264.");
     console.log("OpenAI API inputs and outputs are excluded from training by default. Abuse monitoring can retain content for up to 30 days, subject to exceptions. Response storage is disabled. Zero Data Retention requires approval.");
     if (!await authorize("Type CONSENT OPENAI to record synthetic OpenAI processing consent (blank pauses): ","CONSENT OPENAI")) return;
     const consentPath=firstPath+"&screen=consent";
@@ -235,7 +285,7 @@ async function runEvaluation() {
     for (const item of executionOrder) {
       const {fixture,mode,expected}=item;
       if (state.results[fixture.id]) continue;
-      if (!controlled.includes(item) && !state.retestApproved) {
+      if (!retestOnly && !controlled.includes(item) && !state.retestApproved) {
         assert.ok(controlled.every(entry=>state.results[entry.fixture.id]?.correct===6),"Controlled retest is incomplete");
         if (!await authorize("Controlled retest passed. Type CONTINUE 35 for the remaining cases, or Enter to pause: ","CONTINUE 35")) return;
         state.retestApproved=true;
@@ -282,7 +332,7 @@ async function runEvaluation() {
         throw new Error("Prepared input or contract differs from the expected current version. Rebuild and restart the server.");
       }
       const budget=await meter();
-      const remaining=cases.filter(item=>item.mode==="quotation" && !state.results[item.fixture.id]).length;
+      const remaining=executionOrder.filter(item=>item.mode==="quotation" && !state.results[item.fixture.id]).length;
       if (Math.max(budget.openai,Math.ceil(state.actual*1e6))+remaining*2*estimatePerAttempt>500000) {
         state.blocked=true;
         throw new Error("OpenAI evaluation estimate exceeds USD 0.50. Report to Claude.");
@@ -292,7 +342,7 @@ async function runEvaluation() {
       }
       console.log("\n"+fixture.id+" — exact masked text from hash-bound application form:\n"+masked);
       if (!await authorize("Type SEND "+fixture.id+" to authorize this run (up to two attempts), or Enter to pause: ","SEND "+fixture.id)) return;
-      state.results[fixture.id]={status:"dispatch_pending"};
+      state.results[fixture.id]={status:"dispatch_pending",quoteId:record.quote_id};
       writeState(state);
       const sent=await post(preparedPath,form,ownerCookie);
       const id=sent.next.searchParams.get("run");
@@ -309,9 +359,11 @@ async function runEvaluation() {
       const correct=expected && fields ? Object.keys(expected).filter(name=>["start","end","text","value"].every(key=>expected[name][key]===fields[name]?.[key])).length : 0;
       const attemptLog=run.attempt_log.map(a=>({http:a.providerStatus??null,schema:a.schemaValid??null,
         outcome:a.outcome,diagnostic:a.diagnostic,field:a.field,flagged:a.flagged===true,
+        ...(["null","array","non_string","empty_string","overlength_string","control_character","other_invalid_string"]
+          .includes(a.schemaShape) ? {schemaShape:a.schemaShape} : {}),
         ...(a.usage ? {usage:{prompt:a.usage.promptTokens,completion:a.usage.completionTokens,
           cacheWrites:a.usage.cacheWriteTokens,microusd:a.usage.ledgerMicrousd}} : {})}));
-      state.results[fixture.id]={status:run.outcome,reason:run.reason,run:id,attempts:run.attempts,attemptLog,correct};
+      state.results[fixture.id]={status:run.outcome,reason:run.reason,run:id,quoteId:record.quote_id,attempts:run.attempts,attemptLog,correct};
       writeState(state);
       if ((fields && correct!==6) || (run.outcome==="suggested" && !fields) || run.latest_revision!==run.revision ||
           (attemptLog.some(a=>a.flagged) && run.outcome!=="manual_fallback")) {
@@ -330,7 +382,7 @@ async function runEvaluation() {
       if (run.attempts===0 || attemptLog.some(a=>!a.usage)) throw new Error("Missing dispatch or usage. Reconcile the ledger and dashboard before continuing.");
     }
     const correct=Object.values(state.results).reduce((sum,item)=>sum+(item.correct??0),0);
-    if (correct/66<0.8) {
+    if (retestOnly ? correct!==groundedTarget : correct/groundedTarget<0.8) {
       state.blocked=true;
       throw new Error("Grounded-field accuracy is below 80%. Report to Claude.");
     }
@@ -339,12 +391,33 @@ async function runEvaluation() {
     console.log("Evaluation completed. Report: "+report);
   } catch (error) {
     const message=error?.code ? "Database or transport check failed." : error.message;
-    state.status=message;
-    writeState(state);
+    if (state.status!=="passed") {
+      state.status=message;
+      writeState(state);
+    }
     console.error(message);
     process.exitCode=1;
   } finally {
     terminal.close();
     await db.end();
   }
+}
+
+function readControlledQuotes(path) {
+  if (!path) throw new Error("Provide the private quotation ID manifest for this retest mode.");
+  return validateControlledQuotes(JSON.parse(readFileSync(path,"utf8").replace(/^\uFEFF/u,"")));
+}
+
+function validateControlledQuotes(manifest) {
+  assert.ok(manifest && typeof manifest==="object" && !Array.isArray(manifest),"Expected a quotation ID object");
+  const entries = Object.entries(manifest);
+  if (singleCase) {
+    assert.deepEqual(entries,[[singleCaseId,singleQuoteId]],"Expected only the approved fresh Nigerian quotation UUID");
+    return Object.fromEntries(entries);
+  }
+  assert.deepEqual(entries.map(([id])=>id).sort(),[...controlledIds].sort(),"Expected exactly the three original case IDs");
+  const values = entries.map(([,id])=>id);
+  assert.ok(values.every(id=>typeof id==="string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) &&
+    new Set(values).size===3,"Expected three distinct quotation UUIDs");
+  return Object.fromEntries(entries);
 }
