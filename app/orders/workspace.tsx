@@ -6,6 +6,7 @@ import { currentOwner } from "../../server/foundation";
 import { database } from "../../server/db";
 import { logoutAction } from "../actions";
 import { brand } from "../brand";
+import { BrandMark } from "../ui/brand-mark";
 import { Button } from "../ui/components";
 import styles from "./workspace.module.css";
 
@@ -25,8 +26,12 @@ export function Workspace({ children }: { children: ReactNode }) {
   return <>
     <a className={styles.skip} href="#workspace-content">Skip to content</a>
     <header className={styles.header}><div className={`frame ${styles.headerInner}`}>
-      <Link href="/orders" className={styles.brand}>{brand.name}<span aria-hidden="true">.</span></Link>
-      <form action={logoutAction}><Button tone="quiet" type="submit">Sign out</Button></form>
+      <Link href="/orders" className={styles.brand}><BrandMark />{brand.name}</Link>
+      <nav aria-label="Owner navigation" className={styles.nav}><Link href="/orders">Orders</Link>
+        <details className={styles.account}><summary>Account</summary>
+          <form action={logoutAction}><Button tone="quiet" type="submit">Sign out</Button></form>
+        </details>
+      </nav>
     </div></header>
     <main id="workspace-content" tabIndex={-1} className={`frame ${styles.main}`}>{children}</main>
   </>;

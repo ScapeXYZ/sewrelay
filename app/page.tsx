@@ -1,72 +1,83 @@
-﻿import { brand } from "./brand";
+import Image from "next/image";
+import Link from "next/link";
+import { Suspense } from "react";
+import { connection } from "next/server";
+import { brand } from "./brand";
+import { BrandMark } from "./ui/brand-mark";
+import { TextilePreview, TextileDisclosure } from "./orders/textile-preview";
 import { PublicShell } from "./presentation/shell";
-import { ButtonLink, Card } from "./ui/components";
+import { LandingIcon } from "./landing-icon";
 import styles from "./landing.module.css";
 
 const steps = [
-  ["Capture requirements", "Record an order and supplier quotes."],
-  ["Check cost and policy", "Review lead time, margin and spending limits."],
-  ["Confirm the sourcing plan", "The owner reviews and confirms the selected plan. No money moves."],
-];
+  { icon: "shirt", title: "Create an order", description: "Capture what your customer wants, how many and when it’s due." },
+  { icon: "shop", title: "Find your supplier", description: "Compare quotes against your budget and delivery date." },
+  { icon: "shield", title: "Confirm your choice", description: "Review the terms and save your sourcing decision." },
+  { icon: "wallet", title: "Pay your supplier", description: "Check what’s ready and what still needs your attention." },
+] as const;
+
+async function CurrentRate() {
+  await connection();
+  return <TextilePreview landing />;
+}
 
 export default function Home() {
-  return <PublicShell page="/">
-    <section className={styles.hero} aria-labelledby="landing-title">
-      <div className={styles.intro}>
-        <p className={styles.eyebrow}>Procurement / human approval</p>
-        <h1 id="landing-title">Choose a supplier with confidence.</h1>
-        <p className={styles.tagline}>{brand.tagline}</p>
-        <p className={styles.lead}>Turn supplier quotes into a clear sourcing decision. Compare costs, check your rules, and confirm the plan before money moves.</p>
-        <div className={styles.action}>
-          <ButtonLink native href="/orders">Open owner workspace</ButtonLink>
+  return <PublicShell page="/" startClassName={styles.cta} footer={
+    <footer className={styles.footer}>
+      <div className="frame">
+        <div className={styles.footerClosing}>
+          <h2>Your next great order starts here.</h2>
+          <Link className={styles.cta} href="/login">Get started <span aria-hidden="true">→</span></Link>
         </div>
-        <p className={styles.pilot}>{brand.pilotStatus}</p>
+        <div className={styles.footerBody}>
+          <div>
+            <Link className={styles.footerBrand} href="/"><BrandMark />sewrelay.</Link>
+            <p>Manage customer orders, compare local suppliers and prepare payment details.</p>
+          </div>
+          <nav aria-label="Footer navigation">
+            <Link href="/login">Sign in</Link><a href="#workflow-title">How it works</a>
+          </nav>
+          <nav aria-label="Rate preview sources">
+            <a href="https://celo.org/">Celo</a><a href="https://fx-docs.textilecredit.com/">Textile FX</a>
+          </nav>
+        </div>
+        <details className={styles.footerStatus}><summary>Project status</summary><p>{brand.pilotStatus}</p></details>
+        <div className={styles.footerEnd}>
+          <small>© 2026 SewRelay</small>
+          <nav aria-label="Project links">
+            <Link href="/agent">Agent</Link><Link href="/evidence">Evidence</Link><a href={brand.repository}>GitHub</a>
+          </nav>
+        </div>
       </div>
-      <Card className={styles.preview} aria-labelledby="workflow-title">
-        <p className={styles.eyebrow}>How it works</p>
-        <h2 id="workflow-title">Compare supplier quotations</h2>
-        <p className={styles.caption}>Illustrative example of the workflow</p>
-        <ol className={styles.steps} role="list">
-          {steps.map(([title, description], index) => <li key={title}>
-            <span className={styles.stepNumber} aria-hidden="true">0{index + 1}</span>
-            <div>
-              <h3>{title}</h3>
-              <p>{description}</p>
-            </div>
-          </li>)}
-        </ol>
-        <p className={styles.execution}>Financial execution is disabled.</p>
-      </Card>
+    </footer>
+  }>
+    <section className={styles.hero} aria-labelledby="landing-title">
+      <h1 id="landing-title">From global orders to local payments.</h1>
+      <p className={styles.lead}>Manage customer orders, compare local suppliers and see what’s ready for payment, all in one place.</p>
+      <Link className={styles.cta} href="/login">Get started <span aria-hidden="true">→</span></Link>
     </section>
-
-    <section className={styles.controls} aria-labelledby="controls-title">
-      <h2 id="controls-title">Built for careful sourcing decisions</h2>
-      <div className={styles.cards}>
-        <Card>
-          <h3>Owner stays in control</h3>
-          <p>Review and explicitly confirm each sourcing decision.</p>
-        </Card>
-        <Card>
-          <h3>Clear spending rules</h3>
-          <p>Check deterministic limits and margin before committing.</p>
-        </Card>
-        <Card>
-          <h3>Traceable records</h3>
-          <p>Inspect the sourcing record and current integration status.</p>
-          <a href="/evidence">View evidence</a>
-        </Card>
-      </div>
-      <details className={styles.faq}>
-        <summary>Frequently asked questions</summary>
-        <dl>
-          <dt>Who is SewRelay for?</dt>
-          <dd>Small production and procurement teams that need to compare suppliers for a job.</dd>
-          <dt>What does the agent do today?</dt>
-          <dd>With consent, local recorded fixtures can suggest quotation fields and draft a clarification. The owner reviews the suggestions before saving. External model processing is disabled.</dd>
-          <dt>Can I send a supplier payment today?</dt>
-          <dd>The current workflow ends with the owner's sourcing confirmation against the current order, quote, recipient and policy.</dd>
-        </dl>
-      </details>
+    <section className={styles.rate} aria-labelledby="rate-title">
+      <header className={styles.rateHeader}><h2 id="rate-title">From dollars to naira</h2><span>Rate preview</span></header>
+      <Suspense fallback={<><p role="status">Checking the indicative rate…</p><TextileDisclosure /></>}><CurrentRate /></Suspense>
+      <p className={styles.owner}><LandingIcon name="shield" /> You choose the supplier. Payments stay under your control.</p>
+    </section>
+    <section className={styles.workflow} aria-labelledby="workflow-title">
+      <h2 id="workflow-title">Your next order, made easier.</h2>
+      <p>Four simple steps. One workspace.</p>
+      <ol className={styles.steps} role="list" tabIndex={0} aria-label="Four order steps">
+        {steps.map(({ icon, title, description }, index) => <li key={icon}>
+          <div className={styles.cardTop}><LandingIcon name={icon} /><span aria-hidden="true">{String(index + 1).padStart(2, "0")}</span></div>
+          <h3>{title}</h3>
+          <p>{description}</p>
+          {icon === "wallet" && <small>Not live yet</small>}
+        </li>)}
+      </ol>
+    </section>
+    <section className={styles.editorial} aria-labelledby="editorial-title">
+      <Image src="/brand/tailoring-workshop.jpg" width={1200} height={800} sizes="(max-width: 680px) 94vw, 520px"
+        alt="A tailor guiding ivory fabric through a sewing machine" />
+      <div><h2 id="editorial-title">Made for the people who make things.</h2>
+        <p>Keep orders, quotes and delivery dates together while you get on with making.</p></div>
     </section>
   </PublicShell>;
 }

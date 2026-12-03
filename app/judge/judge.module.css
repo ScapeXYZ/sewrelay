@@ -1,0 +1,70 @@
+.workspace { padding-block: clamp(1.5rem, 5vw, 4rem) 4rem; }
+.intro { max-width: 44rem; }
+.intro h1 {
+  margin: .65rem 0 .45rem;
+  font-size: clamp(2.25rem, 6vw, 3.75rem);
+  letter-spacing: -.045em;
+  line-height: 1.05;
+}
+.intro p { font-size: var(--text-medium); color: var(--muted); margin: 0; }
+.disclosure {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-inline-start: .25rem solid var(--primary);
+  border-radius: .5rem;
+  padding: .85rem 1rem;
+  margin-block: 1.5rem;
+}
+.orderNav { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: 0 1.5rem; }
+.orderNav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: .45rem .85rem;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+  background: var(--surface);
+  color: var(--primary);
+  font-weight: 650;
+}
+.examples { display: grid; gap: 1.5rem; }
+.example { scroll-margin-block-start: 1rem; }
+.example:target { outline: 2px solid var(--primary); outline-offset: 3px; }
+.orderHeading {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  flex-wrap: wrap;
+  gap: .65rem 1.5rem;
+}
+.orderHeading h2 { margin: 0; letter-spacing: -.025em; }
+.budget, .quoteTerms { margin: 0; }
+.budget dt, .quoteTerms dt {
+  color: var(--muted);
+  font-size: var(--text-small);
+  font-weight: 650;
+}
+.budget dd, .quoteTerms dd { margin: .25rem 0 0; }
+.budget dd { font-weight: 750; }
+.details { margin-top: .75rem; }
+.details summary {
+  align-content: center;
+  cursor: pointer;
+  min-height: 44px;
+  color: var(--primary);
+  font-weight: 650;
+}
+.details p { margin: 0 0 .75rem; color: var(--muted); }
+.comparisonTitle { margin: .75rem 0; font-size: var(--text-base); }
+.quotes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
+.quote { padding: 1rem; border: 1px solid var(--border); border-radius: .65rem; background: var(--canvas); }
+.quote h4 { margin: 0 0 .85rem; font-size: var(--text-medium); }
+.quoteTerms { display: flex; align-items: center; gap: .6rem 1.5rem; justify-content: space-between; flex-wrap: wrap; }
+.amount { font-size: clamp(1.4rem, 3vw, 2rem); font-weight: 750; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.decision { margin-top: 1rem; padding: .8rem 1rem; border-inline-start: .25rem solid var(--primary); background: var(--canvas); }
+.decision h3 { margin: 0 0 .35rem; font-size: var(--text-base); }
+.decision p { margin: 0; }
+
+@media (max-width: 620px) {
+  .quotes { grid-template-columns: minmax(0, 1fr); }
+}

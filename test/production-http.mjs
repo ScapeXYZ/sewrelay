@@ -18,14 +18,14 @@ export function renderedAction(html, data, label) {
   return data;
 }
 
-export async function withProduction(appUrl, verify) {
+export async function withProduction(appUrl, verify, { textilePreview = "unavailable" } = {}) {
   const socket = createServer();
   await new Promise(resolve => socket.listen(0, "127.0.0.1", resolve));
   const port = socket.address().port;
   await new Promise((resolve, reject) => socket.close(error => error ? reject(error) : resolve()));
   const origin = "http://127.0.0.1:" + port;
-  const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)],
-    { env: { ...process.env, SEWRELAY_DATABASE_URL: appUrl, NEXT_TELEMETRY_DISABLED: "1", SEWRELAY_LOCAL_HTTP: "1" },
+  const server = spawn(process.execPath, ["--import", "./test/textile-preview-http-fixture.mjs", "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)],
+    { env: { ...process.env, SEWRELAY_DATABASE_URL: appUrl, SEWRELAY_TEST_TEXTILE_PREVIEW: textilePreview, NEXT_TELEMETRY_DISABLED: "1", SEWRELAY_LOCAL_HTTP: "1" },
       stdio: ["ignore", "ignore", "pipe"] });
   let originMismatches = 0;
   const lines = createInterface({ input: server.stderr });

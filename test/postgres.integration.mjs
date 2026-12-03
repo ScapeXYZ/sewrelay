@@ -1029,7 +1029,7 @@ test("production HTTP rejects cross-origin mutations and isolates revision pages
       assert.equal(sourcingRecord.policy.version,1);
     });
     const propose = await formAt(sourcing,sourcingForm(sourcingRecord,"propose",
-      proposalFields(sourcingRecord,sourcingRecord.comparison[0].quote)),"Propose this quotation",cookie);
+      proposalFields(sourcingRecord,sourcingRecord.comparison[0].quote)),"Review this supplier",cookie);
     await checkMutation("sourcingAction:propose",sourcing,propose,cookie,async () => {
       sourcingRecord = await fixture.read();
       assert.equal(sourcingRecord.order.state,"proposed_plan");
@@ -1044,14 +1044,15 @@ test("production HTTP rejects cross-origin mutations and isolates revision pages
     const htmlWithoutStreamScripts = (await reviewPage.text()).replace(/<script\b[^>]*>[\s\S]*?<\/script>|<!--[\s\S]*?-->/g,"");
     const reviewHtml = htmlWithoutStreamScripts.match(/<section aria-label="Exact sourcing confirmation review">([\s\S]*?)<\/section>/)?.[1];
     assert.ok(reviewHtml);
+    assert.match(htmlWithoutStreamScripts,/Rate unavailable right now\./);
     assert.ok(reviewHtml.includes("Wallet control not verified"));
     assert.ok(htmlWithoutStreamScripts.includes("This does not move money."));
     assert.doesNotMatch(htmlWithoutStreamScripts,/Record non-financial approval|Current sourcing approval|Approve payment|Pay now/i);
     const decode = value => value.replace(/&quot;/g,'"').replace(/&#x27;/g,"'").replace(/&amp;/g,"&");
     // React may stream individual list children into hidden segments referenced by the review's placeholders.
-    const streamedTerms = [...reviewHtml.matchAll(/<template id="P:([0-9a-f]+)"><\/template>/g)].map(([,segment]) =>
-      htmlWithoutStreamScripts.match(new RegExp('<div hidden id="S:' + segment + '"><div>(<dt>[^<]*</dt><dd>[^<]*</dd>)</div></div>'))?.[1] ?? "");
-    const visibleFields = Object.fromEntries([...(reviewHtml + streamedTerms.join("")).matchAll(/<dt>([^<]*)<\/dt><dd>([^<]*)<\/dd>/g)]
+    const resolvedReview = reviewHtml.replace(/<template id="P:([0-9a-f]+)"><\/template>/g, (placeholder, segment) =>
+      htmlWithoutStreamScripts.match(new RegExp('<div hidden id="S:' + segment + '">((?:<div>)?(?:<dt>[^<]*</dt>)?(?:<dd>[^<]*</dd>)?(?:</div>)?)</div>'))?.[1] ?? placeholder);
+    const visibleFields = Object.fromEntries([...resolvedReview.matchAll(/<dt>([^<]*)<\/dt><dd>([^<]*)<\/dd>/g)]
       .map(([,label,value]) => [decode(label),decode(value)]));
     assert.deepEqual(visibleFields,Object.fromEntries(Object.entries(sourcingRecord.review.fields)
       .map(([label,value]) => [label,String(value ?? "None")])));
@@ -2098,4 +2099,54 @@ test("raw runs: incomplete hold has zero calls and changed decision invalidates 
   assert.equal(await count(),1);
   assert.equal((await c.process(latest)).preparedInputHash,latest.preparedInputHash);
   assert.equal(await count(),2);
+});
+
+test("Textile renders changing or unavailable previews without changing sourcing or database state", async () => {
+  const fixture = await setupSourcing();
+  await registeredQuote(fixture, comparableQuote(fixture.id, {Currency:"NGN"}));
+  const convert = {
+    "Conversion from":"NGN", "Source decimals":"6", "Rate numerator":"1", "Rate denominator":"1",
+    "Conversion source":"synthetic-owner-estimate", "Conversion valid from":"2020-01-01T00:00",
+    "Conversion expires":"2090-10-10T00:00",
+  };
+  let record = await fixture.read();
+  await mutateSourcingForSession(app,token,sourcingForm(record,"save-policy",policyInputs(record,convert)));
+  record = await fixture.read();
+  assert.equal(record.comparison[0].result.eligible,true);
+  assert.equal(record.comparison[0].result.estimatedConversion,true);
+  await mutateSourcingForSession(app,token,sourcingForm(record,"propose",proposalFields(record,record.comparison[0].quote)));
+  record = await fixture.read();
+  await mutateSourcingForSession(app,token,sourcingForm(record,"confirm",{"Proposal ID":record.proposal.id}));
+  const cookie = "sewrelay_session=" + token;
+  const sourcing = "/orders/" + fixture.id + "/sourcing";
+  const baseline = await fixture.read();
+  assert.match(baseline.review.digest,/^[a-f0-9]{64}$/);
+  assert.equal(baseline.policy.terms.conversion.source,"synthetic-owner-estimate");
+  async function snapshot() {
+    const {rows} = await admin.query("SELECT tablename,format('%I.%I',schemaname,tablename) AS qualified FROM pg_tables WHERE schemaname='sewrelay' ORDER BY tablename");
+    return Promise.all(rows.map(async ({tablename,qualified}) => [
+      tablename,(await admin.query("SELECT to_jsonb(t)::text AS row FROM " + qualified + " AS t ORDER BY 1")).rows,
+    ]));
+  }
+  const disk = await snapshot();
+  for (const [mode, text] of [["available","2,800"],["changed","3,000"],["unavailable","Rate unavailable right now."]]) {
+    await withProduction(appUrl,async ({origin}) => {
+      const response = await fetch(origin + sourcing,{headers:{cookie}});
+      assert.equal(response.status,200);
+      const html = await response.text();
+      assert.ok(html.includes(text),mode);
+      assert.ok(html.includes(baseline.review.digest),mode);
+      assert.ok(html.replace(/<!--[\s\S]*?-->/g,"").includes("Policy passed"),mode + " policy result");
+      assert.deepEqual(await fixture.read(),baseline);
+      assert.deepEqual(await snapshot(),disk);
+      if (mode !== "unavailable") return;
+
+      const approve = renderedAction(html,sourcingForm(baseline,"approve",approveFields(baseline)),"Record sourcing confirmation");
+      const approved = await submitForm(origin,sourcing,approve,origin,cookie);
+      assert.equal(approved.status,303);
+      const after = await fixture.read();
+      assert.equal(after.approvals[0].digest,baseline.review.digest);
+      assert.deepEqual(after.policy.terms.conversion,baseline.policy.terms.conversion);
+    }, {textilePreview:mode});
+  }
 });

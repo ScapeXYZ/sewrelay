@@ -1,35 +1,30 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
-import { brand } from "../brand";
+import { BrandMark } from "../ui/brand-mark";
 import { ButtonLink } from "../ui/components";
 import styles from "./presentation.module.css";
 
-const navigation = [
-  { href: "/", label: "Home" },
-  { href: "/evidence", label: "Evidence" },
-  { href: "/agent", label: "Agent" },
-  { href: "/orders", label: "Owner workspace" },
-];
-
-export function PublicShell({ page, children }: { page: string; children: ReactNode }) {
-  const landing = page === "/";
+export function PublicShell({ children, footer, startClassName }: { page: string; children: ReactNode; footer?: ReactNode; startClassName?: string | undefined }) {
   return <>
     <a className={styles.skip} href="#public-content">Skip to content</a>
-    <header className={landing ? styles.landingHeader : styles.header}>
+    <header className={styles.header}>
       <div className={`frame ${styles.headerInner}`}>
-        <a className={styles.brand} href="/">{brand.name}<span aria-hidden="true">.</span></a>
+        <Link className={styles.brand} href="/"><BrandMark />sewrelay.</Link>
         <nav aria-label="Public navigation" className={styles.nav}>
-          {navigation.map(({ href, label }) => landing && href === "/orders"
-            ? <ButtonLink key={href} href={href} native>{label}</ButtonLink>
-            : <a key={href} href={href} aria-current={href === page ? "page" : undefined}>{label}</a>)}
+          <Link href="/login">Sign in</Link>
+          {startClassName ? <Link className={startClassName} href="/login">Get started</Link> : <ButtonLink href="/login">Get started</ButtonLink>}
         </nav>
       </div>
     </header>
-    <main className={`frame ${styles.main} ${landing ? styles.landingMain : ""}`} id="public-content" tabIndex={-1}>{children}</main>
-    <footer className={landing ? styles.landingFooter : styles.footer}>
+    <main className={`frame ${styles.main}`} id="public-content" tabIndex={-1}>{children}</main>
+    {footer ?? <footer className={styles.footer}>
       <div className={`frame ${styles.footerInner}`}>
-        <span>{brand.name} · Pilot stage</span>
-        <a href={brand.repository}>GitHub repository</a>
+        <span>sewrelay.</span>
+        <nav aria-label="Project links" className={styles.nav}>
+          <Link href="/agent">Agent</Link><Link href="/evidence">Evidence</Link>
+          <a href="https://github.com/ScapeXYZ/sewrelay">GitHub</a>
+        </nav>
       </div>
-    </footer>
+    </footer>}
   </>;
 }

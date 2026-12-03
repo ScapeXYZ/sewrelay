@@ -1,5 +1,5 @@
 export const brand = {
-  name: "SewRelay",
+  name: "sewrelay.",
   tagline: "Quotes you can compare. Payments you approve.",
   pilotStatus: "Pilot stage. No independent pilot was secured.",
   description: "A local workspace for comparing supplier quotations and recording sourcing decisions.",

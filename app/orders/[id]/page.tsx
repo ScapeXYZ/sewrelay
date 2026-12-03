@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { OrderJourney, orderStage } from "../journey";
 import { randomUUID } from "node:crypto";
 import { notFound } from "next/navigation";
 import { database } from "../../../server/db";
@@ -64,11 +65,12 @@ export default async function OrderDetail({ params, searchParams }: {
     ? "Intake confirmed. The order is in Sourcing." : saved === "quote" && quotes.length ? "Manual quotation saved."
     : saved === "order-revision" ? "Order revision saved." : saved === "quote-revision" ? "Quotation revision saved." : null;
   return <Workspace>
-    <Link href="/">← Orders</Link>
+    <Link href="/orders">← Orders</Link>
     <div className="page-heading">
       <div><h1>{order.reference ?? order.id}</h1><p className="status">Revision {order.revision}</p></div>
       <span className="badge">{stateLabel(order.state)}</span>
     </div>
+    <OrderJourney stage={orderStage(order.state)} />
     {success && <p className="notice" role="status">{success}</p>}
     {order.reference && order.state !== "intake" && <Link className="button-link"
       href={`/orders/${order.id}/sourcing`}>Compare quotations and review sourcing</Link>}

@@ -23,10 +23,10 @@ export function MutationForm({ action, button, children, capture }: {
   </form>;
 }
 
-function Field({ name, type = "text", max = 128, optional = false, values, readOnly = false }: {
-  name: string; type?: string; max?: number; optional?: boolean; values?: Values; readOnly?: boolean;
+function Field({ name, label = name, type = "text", max = 128, optional = false, values, readOnly = false }: {
+  name: string; label?: string; type?: string; max?: number; optional?: boolean; values?: Values; readOnly?: boolean;
 }) {
-  return <label>{name}{optional && " (optional)"}<input name={name} type={type} maxLength={max} defaultValue={values?.[name]} readOnly={readOnly}
+  return <label>{label}{optional && " (optional)"}<input name={name} type={type} maxLength={max} defaultValue={values?.[name]} readOnly={readOnly}
     required={!optional} inputMode={type === "text" && ["Quantity", "Decimals"].includes(name) ? "numeric" : undefined} /></label>;
 }
 
@@ -54,10 +54,10 @@ export function OrderForm({ requestKey, context, values = {}, specification = []
     <p className="hint">{context ? "Saving adds a revision to this order." : "New orders start at revision 1."} Enter date and time in UTC.</p>
     <Field name="Order identifier" values={values} readOnly={!!context} />
     {items.map((id, index) => <fieldset className="spec-item" key={id}>
-      <legend>Specification item {index + 1}</legend>
-      <label>Specification<textarea name="Specification" required maxLength={4000} rows={2} defaultValue={specification[id]?.description} /></label>
+      <legend>Product requirements {index + 1}</legend>
+      <label>What are you making?<textarea name="Specification" required maxLength={4000} rows={2} defaultValue={specification[id]?.description} /></label>
       <div className="form-grid">
-        <Field name="Quantity" max={16} values={specification[id] ? { Quantity: String(specification[id].quantity) } : {}} />
+        <Field name="Quantity" label="How many?" max={16} values={specification[id] ? { Quantity: String(specification[id].quantity) } : {}} />
         <Field name="Unit" values={specification[id] ? { Unit: specification[id].unit } : {}} />
       </div>
       {items.length > 1 && <button type="button" className="quiet" onClick={() => setItems(items.filter(item => item !== id))}>
@@ -67,11 +67,12 @@ export function OrderForm({ requestKey, context, values = {}, specification = []
     <button type="button" className="quiet" onClick={() => {
       setItems([...items, nextItem]);
       setNextItem(nextItem + 1);
-    }}>Add specification item</button>
+    }}>Add another product</button>
+    <div className="form-section"><h2>Customer value and deadline</h2></div>
     <CurrencyFields values={values} />
-    <div className="form-grid"><Field name="Revenue" max={334} values={values} /><Field name="Delivery deadline" type="datetime-local" values={values} /></div>
+    <div className="form-grid"><Field name="Revenue" label="How much is the customer paying?" max={334} values={values} /><Field name="Delivery deadline" label="When is it needed? (UTC)" type="datetime-local" values={values} /></div>
     <Field name="Evidence reference" values={values} />
-    <UnresolvedFields values={values} />
+    <details className="form-advanced"><summary>Unresolved details</summary><div><UnresolvedFields values={values} /></div></details>
   </MutationForm>;
 }
 
@@ -108,7 +109,7 @@ export function QuoteForm({ values = {}, edit, ...props }: Context & {
       <input type="hidden" name="Quotation record ID" value={edit.id} />
       <input type="hidden" name="Quote revision" value={edit.revision} />
     </>}
-    <p className="hint">Enter terms manually. Use UTC for all dates and times. Pasted text is stored as private source evidence.</p>
+    <p className="hint">Enter the supplier terms. Use UTC for dates and times. Pasted text is stored as private source evidence.</p>
     <div className="form-grid"><Field name="Supplier reference" values={values} /><Field name="Quotation identifier" values={values} readOnly={!!edit} /></div>
     <Field name="Recipient reference" values={values} />
     <p className="hint">Wallet control not verified</p>
@@ -121,6 +122,7 @@ export function QuoteForm({ values = {}, edit, ...props }: Context & {
       </select></label>
       <Field name="Delivery deadline" type="datetime-local" values={values} />
     </div>
+    <div className="form-section"><h2>Validity and evidence</h2></div>
     <div className="form-grid"><Field name="Source date" type="date" values={values} /><Field name="Valid from" type="datetime-local" values={values} /></div>
     <div className="form-grid"><Field name="Expiry" type="datetime-local" values={values} /><Field name="Evidence reference" values={values} /></div>
     <label>Forwarded quotation (optional)<textarea name="Forwarded quotation" rows={4} maxLength={8000}
@@ -133,7 +135,7 @@ export function QuoteForm({ values = {}, edit, ...props }: Context & {
         field.value = original;
         pasted.current = original;
       }} /></label>
-    <UnresolvedFields values={values} />
+    <details className="form-advanced"><summary>Unresolved details</summary><div><UnresolvedFields values={values} /></div></details>
     <label className="check"><input name="Manual confirmation" value="confirmed" type="checkbox" required />
       I reviewed and confirm these structured quotation fields.
     </label>

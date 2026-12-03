@@ -1,5 +1,7 @@
 import { loginAction } from "../actions";
-import { brand } from "../brand";
+import { PasswordField } from "./password-field";
+import Link from "next/link";
+import { BrandMark } from "../ui/brand-mark";
 import { Button, Card, Field } from "../ui/components";
 
 export default async function Login({ searchParams }: {
@@ -8,12 +10,13 @@ export default async function Login({ searchParams }: {
   const error = (await searchParams).invalid === "1";
   return <main className="login-shell">
     <Card className="login-card">
-      <span className="brand">{brand.name}<span aria-hidden="true">.</span></span>
-      <p className="kicker">{brand.tagline}</p>
-      <h1>Owner sign in</h1>
+      <Link href="/" className="brand-lockup"><BrandMark />sewrelay.</Link>
+
+      <h1>Welcome back</h1>
+      <p>Sign in to manage your orders and supplier quotes.</p>
       <form action={loginAction}>
         <Field label="Email address" type="email" name="email" autoComplete="username" required maxLength={254} />
-        <Field label="Password" type="password" name="password" autoComplete="current-password" required maxLength={256} />
+        <PasswordField />
         {error && <p role="alert">Email or password is incorrect.</p>}
         <Button type="submit">Sign in</Button>
       </form>

@@ -9,7 +9,7 @@ export default function ExtractionError({reset}:{reset:()=>void}) {
     <Card aria-label="Review recovery">
       <div role="alert"><Banner>The review could not be loaded. Retry, or return to Orders to open the quotation for manual entry.</Banner></div>
       <div className={styles.choices}><Button type="button" onClick={reset}>Retry review</Button>
-        <ButtonLink href="/" tone="quiet">Back to Orders</ButtonLink></div>
+        <ButtonLink href="/orders" tone="quiet">Back to Orders</ButtonLink></div>
     </Card>
   </main>;
 }

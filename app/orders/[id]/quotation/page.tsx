@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { OrderJourney } from "../../journey";
 import { randomUUID } from "node:crypto";
 import { notFound } from "next/navigation";
 import { database } from "../../../../server/db";
@@ -29,6 +30,7 @@ export default async function NewQuote({ params, searchParams }: {
     <Link href={"/orders/" + order.id}>← Order detail</Link>
     <h1>{quote ? "Revise quotation" : "Manual quotation"}</h1>
     <p className="status">{order.reference ?? order.id} · Revision {order.revision}</p>
+    <OrderJourney stage="Compare" />
     <section className="panel form-panel" aria-label="Manual supplier quotation">
       {order.state === "sourcing" && order.reference
         ? <QuoteForm key={quote?.id ?? "new"} orderId={order.id} revision={order.revision} version={order.state_version}

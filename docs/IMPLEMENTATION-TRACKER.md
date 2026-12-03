@@ -17,3 +17,11 @@
 The non-gated readiness target is **70% by December 3, 2026, 18:00 WAT**. **80%** is conditional on a genuine verified sponsor integration. Only committed, tested and independently verified work earns credit. Fixture extraction earns offline engineering credit. Read-only sponsor checks earn no integration credit. This tracker is separate from the official judging weights.
 
 Claude confirmed the 65% allocation above. Extraction credit reflects the owner-reviewed local fixture workflow. External model processing remains disabled.
+
+## Review candidate status
+
+Manual orders, manual supplier quotations, deterministic comparison, owner sourcing confirmation, fixture-only extraction and the synthetic read-only judge workspace are included. ERC-8004 identity #10209 is registered. The verified identity and indicative preview do not change the existing score allocation or earn sponsor execution credit.
+
+Reads Textile's public indicative preview on Celo mainnet. No firm quote, no swap, no payment.
+
+Live AI, Textile conversion, Altana provisioning and supplier payment are unavailable. Pilot stage. No independent pilot was secured. The review uses 001–016 plus 021 and excludes the live-AI migrations 017–020.

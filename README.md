@@ -1,12 +1,18 @@
 # SewRelay
 
-Pilot stage. No independent pilot was secured. The current evidence comes from local engineering tests with synthetic data.
+SewRelay helps small production businesses enter customer orders, compare supplier quotations and record sourcing decisions. Pilot stage. No independent pilot was secured.
 
-See the [submission draft](docs/SUBMISSION.md), [presentation verification](docs/PRESENTATION-VERIFICATION.md), [extraction review verification](docs/PHASE-8A-2B.md), [tooling workflow](docs/TOOLING.md) and [implementation tracker](docs/IMPLEMENTATION-TRACKER.md).
+The owner workspace supports manual intake and revisions, manual quotations, deterministic sourcing checks, and explicit sourcing confirmation. Matching recorded quotation fixtures can suggest fields after consent and owner review. Other quotations use manual entry. The separate judge login shows clearly labeled synthetic examples in a rate-limited, read-only workspace.
 
-## Public presentation
+Reads Textile's public indicative preview on Celo mainnet. No firm quote, no swap, no payment.
 
-The landing page at `/` introduces the workflow. The `/evidence` and `/agent` pages report the current evidence and identity status. All three render without database credentials. Sign in through `/login` to use the authenticated `/orders` workspace.
+Preview values cannot change saved conversion estimates, policy results or sourcing confirmation. Live AI, Textile conversion, Altana provisioning and supplier payment are unavailable. Sourcing confirmation does not move money. Recipient wallet control remains unverified.
+
+Celo ERC-8004 identity **#10209** is registered on mainnet. [Registration receipt](https://celoscan.io/tx/0x59557cc499b4439b3a68767c54f034dbd0daf68aa4a5da219a19d466842bbbce). See the [review submission](docs/SUBMISSION.md) and [implementation tracker](docs/IMPLEMENTATION-TRACKER.md).
+
+## Reproduce the application
+
+Use Node.js **24.14.1** from [.nvmrc](.nvmrc) and PostgreSQL **16**. From the repository root, run:
 
 ```sh
 npm ci
@@ -14,43 +20,50 @@ npm run build
 npm start
 ```
 
-Open the loopback URL printed by Next.js. The production public routes and anonymous workspace boundary can be checked in a separate terminal after building with `npm run test:presentation`.
+The server binds to loopback. The landing, Agent and Evidence pages render without a database. For owner and judge sign-in, prepare the isolated database before starting. On a shared host, authentication requires HTTPS.
 
-## Local owner workspace
+### Fresh local database
 
-Phase 8A.1c supports owner sign-in, order intake and revisions, manual supplier quotations, and owner-selected sourcing plans. The sourcing view compares quotations against a versioned policy and an owner-maintained recipient registry. The owner reviews the exact terms and policy evaluation before recording an immutable **Sourcing confirmation**. This does not move money. Every displayed recipient carries “Wallet control not verified.” Financial v3 approval issuance is blocked without authoritative settlement terms, and execution remains disabled.
+Use a newly created UTF-8 database. Connect to a dedicated local cluster as a PostgreSQL administrator. The following example uses `psql` and local PostgreSQL authentication. Set `PGHOST`, `PGPORT` and `PGUSER` for that cluster. Do not point these commands at an existing review or production database.
 
-Phase 8A.2a adds a fixture-only extraction backend with immutable masked input evidence, validation logs and separately stored suggestions. Missing fields can produce manual clarification guidance and an unsent supplier draft. The backend has no browser action or automatic promotion. See the [extraction evaluation](docs/PHASE-8A-2A.md).
+```sql
+CREATE ROLE sewrelay_review_migrator LOGIN CREATEROLE;
+CREATE ROLE sewrelay_review_app LOGIN;
+CREATE DATABASE sewrelay_review OWNER sewrelay_review_migrator TEMPLATE template0 ENCODING 'UTF8';
+```
 
-Phase 8A.2b adds quotation extraction review for authenticated owners. Matching recorded fixtures run locally after consent. Owners resolve ambiguous values, review individual fields, and explicitly save a validated quotation revision. Supplier clarification drafts can be copied and marked sent by the owner. Delivery is unverified. Other quotations can use manual entry.
+Use `\password sewrelay_review_migrator` and `\password sewrelay_review_app` inside psql if the local authentication configuration needs passwords. Migration 001 creates the no-login group role `sewrelay_app` when absent. Run these PowerShell commands from the repository root using the migration login for the new database:
 
-Use Node.js 24.14.1, pinned in [.nvmrc](.nvmrc), and the committed npm lockfile. For an isolated local PostgreSQL 16 database, apply all sixteen [SQL migrations](db/migrations/) in order as the database owner. Give the application a separate non-owner login that inherits `sewrelay_app`. Supply its local connection URL in `SEWRELAY_DATABASE_URL`. Provision a local owner with `npm run seed:owner` using a local migration connection in `SEWRELAY_SEED_DATABASE_URL` and privately supplied `SEWRELAY_OWNER_EMAIL` and `SEWRELAY_OWNER_PASSWORD`. Both dev and start scripts bind to loopback. Session cookies always set Secure, HttpOnly and SameSite=Lax.
+```powershell
+$env:PGDATABASE = 'sewrelay_review'
+$env:PGUSER = 'sewrelay_review_migrator'
+$ids = (1..16) + 21
+foreach ($id in $ids) {
+  $matches = @(Get-ChildItem -File -LiteralPath db/migrations -Filter ('{0:D3}_*.sql' -f $id))
+  if ($matches.Count -ne 1) { throw "Expected one migration for $id" }
+  psql -X -w -v ON_ERROR_STOP=1 -f $matches[0].FullName
+  if ($LASTEXITCODE -ne 0) { throw "Migration $id failed" }
+}
+```
 
-`npm test` runs offline tests. Build before running `npm run test:db`, which also starts the production build on a temporary loopback port. The database suite writes only synthetic records to a disposable database. On the verification machine, run `powershell.exe -NoProfile -File C:\dev\sewrelay-tools\rerun-postgres.ps1` after building to verify both local roles and run the database suite. The script reads credentials privately. For a fresh installation use the [database prerequisites](docs/PHASE-8A-2B.md#database-rerun).
+Use a private PostgreSQL password file if local scram authentication requires one. The explicit selection preserves the numbering gap. It applies **001–016 and 021** only. Migrations 017–020 from the frozen release candidate are excluded. The migration files own their transactions. The procedure is for fresh databases and must not be replayed over existing judge objects.
 
-Presentation closeout observed 122 offline, 174 PostgreSQL and 6 public-route checks passing. The origin and financial dependency guards run during verification and builds. The presentation copy guard also runs during production builds. [Commands and observations](docs/PRESENTATION-VERIFICATION.md#closeout-verification)
+As the local cluster administrator, grant `sewrelay_app` to `sewrelay_review_app`, remove `CREATEROLE` from `sewrelay_review_migrator`, and restrict database connections to the intended logins:
 
-The [submission draft’s market research](docs/SUBMISSION.md#external-market-context) uses published Nigerian MSME and enterprise research for context. SewRelay adoption and cost reductions remain unverified.
+```sql
+GRANT sewrelay_app TO sewrelay_review_app;
+ALTER ROLE sewrelay_review_migrator NOCREATEROLE;
+REVOKE CONNECT ON DATABASE sewrelay_review FROM PUBLIC;
+GRANT CONNECT ON DATABASE sewrelay_review TO sewrelay_review_migrator, sewrelay_review_app;
+```
 
-SewRelay is the provisional name of a production operations agent in validation for [Agents Open for Business](https://www.loops.house/agents-open-for-business).
+Provision accounts from a private shell. Set `SEWRELAY_SEED_DATABASE_URL` to the loopback migration-role URL. Set `SEWRELAY_OWNER_EMAIL`, `SEWRELAY_OWNER_PASSWORD`, `SEWRELAY_JUDGE_EMAIL` and `SEWRELAY_JUDGE_PASSWORD` privately with distinct owner and judge emails. Run:
 
-Small production businesses fulfilling international orders have to coordinate local suppliers, materials, workers and production expenses across currencies and payment systems. SewRelay would turn each order into a production plan and prepare the expenses needed to fulfill it.
+```sh
+npm run seed:owner
+node scripts/seed-judge.mjs
+```
 
-The intended users are independent small production and procurement businesses. The first pilot depends on genuine user availability.
+The judge seeder creates three synthetic examples. Re-running it updates the judge credential and invalidates judge sessions while retaining one copy of each example. Start the application with the restricted app login URL in `SEWRELAY_DATABASE_URL`. Use `/login` for the owner and `/judge/login` for the judge. Keep credentials out of files tracked by Git.
 
-## Proposed workflow
-
-1. Capture order requirements and identify the materials, suppliers, labor and deadlines involved.
-2. Prepare an itemized production plan, estimated expenses and any currency conversion required.
-3. Route each proposed spend through a deterministic policy engine and obtain explicit human approval before any financial action.
-4. Record the approved action and its outcome against the order for reconciliation.
-
-## Hackathon targets and status
-
-- Altana Smart Agentic Wallets is conditional on the December 1 noon eligibility and budget checkpoint.
-- Textile FX is optional after M1. R0 is the conditional registration fallback. No sponsor qualification is claimed.
-- **Target network** — Celo mainnet, chain ID `42220`.
-- **Attribution tag** — `celo_a320d50f98ec`.
-- **Deadline** — December 7, 2026, 09:00 GMT / 10:00 WAT.
-
-Live Textile FX and Altana interoperability, organizer attribution and ERC-8004 integration remain unverified. Loops repository association is unverified. Agent wallet creation and ERC-8004 registration are pending. No pilot business or supplier has been secured.
+Run `npm run test:presentation` after building. `npm test` runs offline tests. For the write-capable database suite, use a separate fresh disposable database and set `SEWRELAY_TEST_ADMIN_URL` and `SEWRELAY_TEST_APP_URL` privately. Then run `npm run test:db`. See the [historical test harness notes](docs/PHASE-8A-2B.md#database-rerun).

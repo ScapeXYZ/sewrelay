@@ -1,4 +1,4 @@
-.button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: 44px; padding: var(--space-2) var(--space-4); border: 1px solid var(--primary); border-radius: var(--radius-2); background: var(--primary); color: var(--surface); font: inherit; font-weight: 650; text-decoration: none; text-align: center; }
+.button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: 44px; padding: var(--space-2) var(--space-4); border: 1px solid var(--primary); border-radius: var(--radius-2); background: var(--action); color: var(--primary); font: inherit; font-weight: 650; text-decoration: none; text-align: center; }
 .button.quiet { background: var(--surface); color: var(--primary); border-color: var(--control-border); }
 .button:disabled { opacity: .65; cursor: wait; }
 .field { display: grid; gap: var(--space-2); min-width: 0; font-weight: 650; }

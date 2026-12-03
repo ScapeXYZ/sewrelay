@@ -1,4 +1,7 @@
+import { TextilePreview } from "../../textile-preview";
 import Link from "next/link";
+import { Suspense } from "react";
+import { OrderJourney, orderStage } from "../../journey";
 import { randomUUID } from "node:crypto";
 import { notFound } from "next/navigation";
 import { database } from "../../../../server/db";
@@ -10,7 +13,7 @@ import { SourcingForm } from "../../sourcing-form";
 import { saveRecipientAction } from "../../sourcing-action";
 import { ContextFields, MutationForm } from "../../forms";
 import { recipientChain } from "../../../../server/recipients";
-import { Banner, Chip, Receipt, Stepper } from "../../../ui/components";
+import { Banner, Chip, Receipt } from "../../../ui/components";
 import { ownerSession, stateLabel, Workspace } from "../../workspace";
 
 const reasons: Record<string,string> = {
@@ -79,6 +82,12 @@ export default async function SourcingPage({ params, searchParams }: {
   const { order, policy, proposal, comparison, approvals, financial, paymentAuthorization, recipients, review } = data;
   const suppliers = [...new Map(comparison.filter(item => !item.historical).map(item => [item.quote.supplier_id,item])).values()];
   const selected = proposal && comparison.find(item => item.quote.id === proposal.quote_id && item.quote.revision === proposal.quote_revision);
+  const eligible = comparison.filter(({historical,result}) => !historical && result.eligible && result.decision?.metrics);
+  const best = eligible.find(candidate => eligible.every(other => candidate === other ||
+    BigInt(candidate.result.decision!.metrics!.expenditure) < BigInt(other.result.decision!.metrics!.expenditure)));
+    const nextCost = best ? eligible.filter(item => item !== best).map(item => BigInt(item.result.decision!.metrics!.expenditure))
+    .reduce<bigint | undefined>((lowest, amount) => lowest === undefined || amount < lowest ? amount : lowest, undefined) : undefined;
+  const difference = nextCost === undefined || !best ? undefined : nextCost - BigInt(best.result.decision!.metrics!.expenditure);
   const active = policy?.order_revision === order.revision ? policy : null;
   const estimate = active?.terms.conversion;
   const formContext = () => ({ orderId: order.id, revision: order.revision, version: order.state_version, requestKey: randomUUID() });
@@ -87,12 +96,47 @@ export default async function SourcingPage({ params, searchParams }: {
   const monetary = (value: string | undefined) => value === undefined ? "" : displayAmount(value,order.decimals);
   return <Workspace>
     <Link href={"/orders/" + order.id}>← Order detail</Link>
-    <div className="page-heading"><div><h1>Sourcing review</h1><p className="status">{order.reference} · Order revision {order.revision}</p></div>
+    <div className="page-heading"><div><h1>{order.state === "sourcing" ? "Choose your supplier." : "Review your sourcing plan."}</h1><p className="status">{order.reference} · Order revision {order.revision}</p></div>
       <Chip>{stateLabel(order.state)}</Chip>
     </div>
-    <Stepper steps={["Intake", "Sourcing", "Proposed plan", "Awaiting sourcing confirmation"]} current={stateLabel(order.state)} />
+    <OrderJourney stage={orderStage(order.state)} />
+    <nav className="sourcing-jump" aria-label="Order workflow">
+      <a href="#compare">Compare</a><a href="#spending-rules">Spending rules</a><a href="#approve">Approve</a><a href="#pay">Pay readiness</a>
+    </nav>
     <Banner><strong>Financial execution disabled.</strong> This workspace records sourcing decisions.</Banner>
+    <Suspense fallback={null}><TextilePreview /></Suspense>
     {status && notices[status] && <p className="notice" role="status">{notices[status]}</p>}
+    <section className="panel form-panel" id="compare" aria-label="Quotation comparison">
+      <div className="page-heading"><h2>Supplier quotes</h2>{order.state === "sourcing" && order.reference && <Link className="button-link primary" href={`/orders/${order.id}/quotation`}>Add another quote</Link>}</div>
+      {estimate && <p>Manual conversion estimate {estimate.rate.numerator}/{estimate.rate.denominator} {estimate.rate.to} per {estimate.rate.from}, source {estimate.source}, valid {formatTime(new Date(estimate.validFrom))} to {formatTime(new Date(estimate.expiresAt))}.</p>}
+      {comparison.length === 0 ? <p>No saved quotations yet.</p> : <ul className="comparison-grid">{comparison.map(({quote,historical,result}) =>
+        <li key={quote.id + ":" + quote.revision}>
+          <div className="page-heading"><h3>{quote.supplier_reference} · {quote.reference} · Revision {quote.revision}</h3>
+            <Chip warning={!result.eligible}>{result.eligible ? "Eligible" : "Ineligible"}</Chip></div>
+          <p className="quote-total"><strong>{formatAtomic((BigInt(quote.materials) + BigInt(quote.labor)).toString(),quote.decimals)} {quote.currency}</strong></p>
+          {best?.quote.id === quote.id && best.quote.revision === quote.revision && <p className="best-offer">{eligible.length === 1 ? "Only eligible offer" : difference === undefined ? "Lowest eligible total cost" : `${formatAtomic(difference.toString(), order.decimals)} ${order.currency} less than the next eligible offer`}</p>}
+          <dl className="details">
+            <div><dt>Materials</dt><dd>{formatAtomic(quote.materials,quote.decimals)} {quote.currency}</dd></div>
+            <div><dt>Labor</dt><dd>{formatAtomic(quote.labor,quote.decimals)} {quote.currency}</dd></div>
+            <div><dt>Availability</dt><dd>{stateLabel(quote.availability)}</dd></div>
+            <div><dt>Delivery deadline</dt><dd>{formatTime(quote.delivery_deadline)}</dd></div>
+          </dl>
+          <details><summary>Quote validity and evidence</summary><dl className="details">
+            <div><dt>Currency precision</dt><dd>{quote.currency} · {quote.decimals} decimals</dd></div>
+            <div><dt>Validity</dt><dd>{formatTime(quote.valid_from)} to {formatTime(quote.expires_at)}</dd></div>
+            <div><dt>Evidence</dt><dd>{quote.source_evidence}<br /><code>{quote.sha256 ?? "Hash unavailable"}</code></dd></div>
+            <div><dt>Revision match</dt><dd>{quote.order_revision === order.revision ? "Current order revision" : "Earlier order revision"}{historical && " · Superseded quote"}</dd></div>
+          </dl></details>
+          {result.eligibility.length > 0 && <ul>{result.eligibility.map(code => <li key={code}>{reasons[code]}</li>)}</ul>}
+          {result.estimatedConversion && <p>Policy amounts use the manual conversion estimate.</p>}
+          <PolicyResult decision={result.decision} />
+          {order.state === "sourcing" && result.eligible && active && <SourcingForm context={formContext()} command="propose" button="Review this supplier">
+            <input type="hidden" name="Quotation record ID" value={quote.id} />
+            <input type="hidden" name="Quote revision" value={quote.revision} />
+            <input type="hidden" name="Policy version" value={active.version} />
+          </SourcingForm>}
+        </li>)}</ul>}
+    </section>
     <section className="panel form-panel" aria-label="Approved recipient registry">
       <h2>Approved recipient registry</h2>
       <p>Enter addresses yourself. Format validation and your confirmation note do not establish wallet ownership.</p>
@@ -117,8 +161,8 @@ export default async function SourcingPage({ params, searchParams }: {
             <code>{item.address}</code> · Wallet control not verified<br />{item.control_note}</li>)}</ul></details>}
       </details>)}
     </section>
-    <section className="panel form-panel" aria-label="Policy configuration">
-      <h2>Policy configuration</h2>
+    <section className="panel form-panel" id="spending-rules" aria-label="Policy configuration">
+      <h2>Spending rules</h2>
       <p>Amounts use {order.currency} with {order.decimals} decimals. {active ? "Active policy version " + active.version + "." : "A current policy is required."}</p>
       {mayEdit && <SourcingForm context={formContext()} command="save-policy" button="Save policy"
         save="I reviewed these policy terms and any conversion estimate.">
@@ -150,38 +194,12 @@ export default async function SourcingPage({ params, searchParams }: {
         {proposal && <p>Saving a new policy returns this order to Sourcing and supersedes the current plan.</p>}
       </SourcingForm>}
     </section>
-    <section className="panel form-panel" aria-label="Quotation comparison">
-      <h2>Quotation comparison</h2>
-      {estimate && <p>Manual conversion estimate {estimate.rate.numerator}/{estimate.rate.denominator} {estimate.rate.to} per {estimate.rate.from}, source {estimate.source}, valid {formatTime(new Date(estimate.validFrom))} to {formatTime(new Date(estimate.expiresAt))}.</p>}
-      {comparison.length === 0 ? <p>No saved quotations yet.</p> : <ul className="comparison-grid">{comparison.map(({quote,historical,result}) =>
-        <li key={quote.id + ":" + quote.revision}>
-          <div className="page-heading"><h3>{quote.supplier_reference} · {quote.reference} · Revision {quote.revision}</h3>
-            <Chip warning={!result.eligible}>{result.eligible ? "Eligible" : "Ineligible"}</Chip></div>
-          <dl className="details">
-            <div><dt>Materials</dt><dd>{formatAtomic(quote.materials,quote.decimals)} {quote.currency}</dd></div>
-            <div><dt>Labor</dt><dd>{formatAtomic(quote.labor,quote.decimals)} {quote.currency}</dd></div>
-            <div><dt>Currency precision</dt><dd>{quote.currency} · {quote.decimals} decimals</dd></div>
-            <div><dt>Availability</dt><dd>{stateLabel(quote.availability)}</dd></div>
-            <div><dt>Delivery deadline</dt><dd>{formatTime(quote.delivery_deadline)}</dd></div>
-            <div><dt>Validity</dt><dd>{formatTime(quote.valid_from)} to {formatTime(quote.expires_at)}</dd></div>
-            <div><dt>Evidence</dt><dd>{quote.source_evidence}<br /><code>{quote.sha256 ?? "Hash unavailable"}</code></dd></div>
-            <div><dt>Revision match</dt><dd>{quote.order_revision === order.revision ? "Current order revision" : "Earlier order revision"}{historical && " · Superseded quote"}</dd></div>
-          </dl>
-          {result.eligibility.length > 0 && <ul>{result.eligibility.map(code => <li key={code}>{reasons[code]}</li>)}</ul>}
-          {result.estimatedConversion && <p>Policy amounts use the manual conversion estimate.</p>}
-          <PolicyResult decision={result.decision} />
-          {order.state === "sourcing" && result.eligible && active && <SourcingForm context={formContext()} command="propose" button="Propose this quotation">
-            <input type="hidden" name="Quotation record ID" value={quote.id} />
-            <input type="hidden" name="Quote revision" value={quote.revision} />
-            <input type="hidden" name="Policy version" value={active.version} />
-          </SourcingForm>}
-        </li>)}</ul>}
-    </section>
-    <section className="panel form-panel" aria-label="Sourcing confirmation">
-      <h2>Sourcing confirmation</h2>
+    <section className="panel form-panel" id="approve" aria-label="Sourcing confirmation">
+      <h2>Confirm your choice.</h2>
       <p>This does not move money.</p>
       {proposal && selected ? <>
-        <p>Selected {selected.quote.reference}, quotation revision {proposal.quote_revision}, order revision {proposal.order_revision}, policy version {proposal.policy_version}.</p>
+        <p><strong>{selected.quote.supplier_reference}</strong> · Delivery by {formatTime(selected.quote.delivery_deadline)}</p>
+        <details><summary>Selected quote details</summary><p>Quote {selected.quote.reference} · quotation revision {proposal.quote_revision} · order revision {proposal.order_revision} · policy version {proposal.policy_version}.</p></details>
         <PolicyResult decision={selected.result.decision} />
         {order.state === "proposed_plan" && selected.result.eligible && <SourcingForm context={formContext()} command="confirm" button="Confirm sourcing plan"
           save="I confirm this supplier and these sourcing terms."><input type="hidden" name="Proposal ID" value={proposal.id} /></SourcingForm>}
@@ -189,9 +207,12 @@ export default async function SourcingPage({ params, searchParams }: {
           <section aria-label="Exact sourcing confirmation review">
             <h3>Review the exact sourcing confirmation terms</h3>
             <p>Wallet control not verified</p>
-            <p>Review digest <code>{review.digest}</code></p>
-            <dl className="details">{Object.entries(review.fields).map(([label,value]) =>
-              <div key={label}><dt>{label}</dt><dd>{value ?? "None"}</dd></div>)}</dl>
+            <p>Recipient: {review.fields["Recipient reference"]} · <code>{review.fields["Wallet address"]}</code></p>
+            <details><summary>View all exact terms and review digest</summary>
+              <p>Review digest <code>{review.digest}</code></p>
+              <dl className="details">{Object.entries(review.fields).map(([label,value]) =>
+                <div key={label}><dt>{label}</dt><dd>{value ?? "None"}</dd></div>)}</dl>
+            </details>
             <SourcingForm context={formContext()} command="approve" button="Record sourcing confirmation"
               save="I confirm these exact terms for internal sourcing review.">
               <input type="hidden" name="Proposal ID" value={proposal.id} />
@@ -208,6 +229,10 @@ export default async function SourcingPage({ params, searchParams }: {
         <dl className="details"><div><dt>Digest</dt><dd><code>{item.digest}</code></dd></div><div><dt>Nonce</dt><dd>{item.nonce}</dd></div></dl>
         <details><summary>Canonical sourcing confirmation details</summary><p>Wallet control not verified</p><pre>{item.canonical}</pre></details>
       </Receipt></li>)}</ul>}
+    </section>
+    <section className="panel form-panel" id="pay" aria-label="Payment readiness">
+      <h2>Pay your supplier.</h2>
+      <p>Payments are disabled. A sourcing confirmation records your decision and does not authorize a transaction.</p>
       {!paymentAuthorization.authorized && <h3>Settlement authorization blocked</h3>}
       {financial.status === "blocked" && <ul>{financial.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>}
     </section>
