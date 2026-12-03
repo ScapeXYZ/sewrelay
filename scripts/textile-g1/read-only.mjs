@@ -1,0 +1,208 @@
+import { createHash } from 'node:crypto';
+import { clocksSafe, clockDriftMs } from './lifecycle.mjs';
+
+const rpcUrl='https://celo-rpc.publicnode.com';
+const previewUrl='https://api.textilecredit.com/v2/rfq/preview';
+export const recordedPreview=Object.freeze({
+  sellAmount:'1000000',buyAmount:'1440703952',feeAmount:'199',takerPays:'1000000',rateRay:'693967000376493726727835'
+});
+const ray=10n**27n;
+const amount=(value)=> {
+  if(typeof value!=='string'||!/^(0|[1-9]\d{0,77})$/.test(value)) throw Error('invalid-amount');
+  return BigInt(value);
+};
+const near=(left,right)=>left*100n>=right*99n&&left*100n<=right*101n;
+export function validatePreview(data) {
+  const sell=amount(data.sellAmount), buy=amount(data.buyAmount), fee=amount(data.feeAmount), rate=amount(data.rateRay);
+  if(sell!==1000000n||amount(data.takerPays)!==sell||buy===0n||fee*100n>sell-fee||
+     !near(rate*buy,sell*ray)||buy*100n<sell*1440n*75n||buy*100n>sell*1440n*125n) throw Error('preview-rate-inconsistent');
+  return {sellAmount:data.sellAmount,buyAmount:data.buyAmount};
+}
+const chain=42220n;
+const wallet='0xfb156464412d4FB0b87802c9cfDb5833dd7C648d';
+const sellToken='0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e';
+const buyToken='0xF6829D7393dAe24509eb1E52eE8e572e2E271a4f';
+const reactor='0xa9AA0a64769cBed4d3B1Ceb4Df01CdE915C235b3';
+const controller='0x356f4FBe18893997D2F893AE8860eD6060b4521d';
+const lc=(s)=>typeof s==='string'?s.toLowerCase():'';
+const quantity=(s)=> {
+  if(typeof s!=='string'||!/^0x(?:0|[1-9a-f][0-9a-f]*)$/i.test(s)) throw Error('rpc-quantity');
+  return BigInt(s);
+};
+const hexData=(s,bytes)=>typeof s==='string'&&/^0x(?:[a-f0-9]{2})*$/i.test(s)&&(bytes===undefined||s.length===2+bytes*2);
+export function assessRecordedFee(transaction,receipt) {
+  // Only assess native Celo EIP-1559 receipts with explicit fee components.
+  if(transaction.type!=='0x2'||receipt.type!=='0x2'||transaction.feeCurrency!=null||
+    receipt.l1Fee==null||receipt.operatorFeeScalar==null||receipt.operatorFeeConstant==null) return {status:'unverified'};
+  const used=quantity(receipt.gasUsed),price=quantity(receipt.effectiveGasPrice);
+  if(used===0n||used>quantity(transaction.gas)||price>quantity(transaction.maxFeePerGas)) throw Error('receipt-fee-binding');
+  // A nonzero scalar needs the active fork formula. Refuse to infer it from a receipt.
+  if(quantity(receipt.operatorFeeScalar)!==0n) return {status:'unverified'};
+  return {status:'observed',wei:used*price+quantity(receipt.l1Fee)+quantity(receipt.operatorFeeConstant)};
+}
+
+export function reservationExpiry(latestOrderDeadline,observedAt) {
+  const deadline=typeof latestOrderDeadline==='string'?Date.parse(latestOrderDeadline):NaN;
+  if(!Number.isSafeInteger(observedAt)||!Number.isSafeInteger(deadline)||
+    new Date(deadline).toISOString()!==latestOrderDeadline) throw Error('invalid-reservation-deadline');
+  return {pastDeadline:observedAt>deadline,clearanceVerified:false};
+}
+
+export function decodeRecordedSwap(observation,expected,{viem,tags}) {
+  const {transaction:tx,receipt:r}=observation;
+  if(observation.kind!=='live-read-only'||observation.status!=='observed'||r.status!=='0x1'||
+    !hexData(expected.hash,32)||lc(tx.hash)!==lc(expected.hash)||lc(r.transactionHash)!==lc(expected.hash)||
+    quantity(tx.chainId)!==chain||lc(tx.from)!==lc(wallet)||lc(tx.to)!==lc(reactor)||
+    quantity(tx.nonce)!==quantity(expected.nonce)||quantity(tx.value)!==0n||
+    !hexData(expected.untaggedData)||!Array.isArray(r.logs)) throw Error('receipt-binding');
+  const suffix=tags.toDataSuffix('celo_a320d50f98ec');
+  const parsed=tags.fromDataSuffix(tx.input);
+  if(lc(expected.untaggedData).includes(lc(tags.ERC_8021_MARKER).slice(2))||lc(tx.input)!==lc(expected.untaggedData+suffix.slice(2))||
+    parsed?.schemaId!==0||parsed.codes.length!==1||parsed.codes[0]!=='celo_a320d50f98ec') throw Error('attribution-mismatch');
+  const event=viem.parseAbiItem('event Transfer(address indexed from,address indexed to,uint256 value)');
+  const selector=viem.toEventSelector(event);
+  const indices=new Set();
+  let debit=0n,credit=0n;
+  for(const log of r.logs) {
+    const token=lc(log.address);
+    if(![lc(sellToken),lc(buyToken)].includes(token)||lc(log.topics?.[0])!==lc(selector)) continue;
+    if(log.removed!==false||lc(log.transactionHash)!==lc(expected.hash)||lc(log.blockHash)!==lc(r.blockHash)||
+      quantity(log.blockNumber)!==quantity(r.blockNumber)||indices.has(quantity(log.logIndex))||
+      log.topics.length!==3||!hexData(log.data,32)) throw Error('receipt-log-binding');
+    indices.add(quantity(log.logIndex));
+    const {args}=viem.decodeEventLog({abi:[event],data:log.data,topics:log.topics,strict:true});
+    if(token===lc(sellToken)&&lc(args.to)===lc(wallet)||token===lc(buyToken)&&lc(args.from)===lc(wallet)) throw Error('receipt-transfer-direction');
+    if(token===lc(sellToken)&&lc(args.from)===lc(wallet)) debit+=args.value;
+    if(token===lc(buyToken)&&lc(args.to)===lc(wallet)) credit+=args.value;
+  }
+  if(debit===0n||credit===0n||debit!==amount(expected.sellAmount)||credit!==amount(expected.buyAmount)) throw Error('receipt-transfer-amount');
+  return {status:'observed',debit,credit,fee:assessRecordedFee(tx,r)};
+}
+
+async function boundedJson(response) {
+  if(!response.ok||!response.body) throw Error('upstream-unavailable');
+  let size=0; const parts=[];
+  for await(const chunk of response.body){
+    size+=chunk.length;
+    if(size>262144) throw Error('upstream-oversize');
+    parts.push(chunk);
+  }
+  try{return JSON.parse(Buffer.concat(parts).toString('utf8'));}catch{throw Error('upstream-format');}
+}
+export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now}) {
+  let id=0;
+  const {encodeFunctionData,decodeFunctionResult,parseAbi}=viem;
+  const abi=parseAbi(['function balanceOf(address owner) view returns (uint256)',
+    'function allowance(address owner,address spender) view returns (uint256)',
+    'function decimals() view returns (uint8)','function feeController() view returns (address)',
+    'function FEE_BPS() view returns (uint256)','function feeRecipient() view returns (address)']);
+  async function callRpc(method,params=[]) {
+    const requestId=++id;
+    const response=await transport(rpcUrl,{method:'POST',redirect:'error',headers:{'content-type':'application/json'},
+      body:JSON.stringify({jsonrpc:'2.0',id:requestId,method,params}),signal:AbortSignal.timeout(8000)});
+    const json=await boundedJson(response);
+    if(json.jsonrpc!=='2.0'||json.id!==requestId||json.error||!Object.hasOwn(json,'result')) throw Error('rpc-rejected');
+    return json.result;
+  }
+  async function read(to,functionName,args,at) {
+    const data=encodeFunctionData({abi,functionName,args});
+    const result=await callRpc('eth_call',[{to,data},at]);
+    if(!hexData(result,32))throw Error('rpc-contract-result');
+    return decodeFunctionResult({abi,functionName,data:result});
+  }
+  async function snapshot() {
+    const block=await callRpc('eth_getBlockByNumber',['latest',false]);
+    if(!hexData(block?.hash,32))throw Error('rpc-block');
+    quantity(block.number);
+    const blockMs=Number(quantity(block.timestamp)*1000n);
+    if(!Number.isSafeInteger(blockMs))throw Error('rpc-clock');
+    const at=block.number;
+    const [cid,confirmed,pending,celo,token,allowance,code,sellDecimals,buyDecimals,feeController,feeBps,feeRecipient]=await Promise.all([
+      callRpc('eth_chainId'),callRpc('eth_getTransactionCount',[wallet,'latest']),callRpc('eth_getTransactionCount',[wallet,'pending']),
+      callRpc('eth_getBalance',[wallet,at]),read(sellToken,'balanceOf',[wallet],at),read(sellToken,'allowance',[wallet,reactor],at),
+      callRpc('eth_getCode',[wallet,at]),read(sellToken,'decimals',[],at),read(buyToken,'decimals',[],at),read(reactor,'feeController',[],at),
+      read(controller,'FEE_BPS',[],at),read(controller,'feeRecipient',[],at)
+    ]);
+    const nonce=quantity(confirmed);
+    const reread=await callRpc('eth_getBlockByNumber',[at,false]);
+    if(quantity(cid)!==chain||nonce!==quantity(pending)||nonce>BigInt(Number.MAX_SAFE_INTEGER)||code!=='0x'||
+      sellDecimals!==6||buyDecimals!==6||lc(feeController)!==lc(controller)||feeBps!==2n||lc(feeRecipient)===lc(viem.zeroAddress)||
+      reread?.hash!==block.hash) throw Error('chain-binding');
+    const machine=now();
+    if(!Number.isSafeInteger(machine)||Math.abs(machine-blockMs)>clockDriftMs) throw Error('clock-skew');
+    return {kind:'live-read-only',at,blockHash:block.hash,machine,blockMs,nonce:Number(nonce),celo:quantity(celo),token,allowance,feeRecipient};
+  }
+  async function preview() {
+    const begin=now();
+    const response=await transport(previewUrl,{method:'POST',redirect:'error',headers:{'content-type':'application/json'},
+      body:JSON.stringify({chainId:Number(chain),sellToken,buyToken,sellAmount:'1000000'}),signal:AbortSignal.timeout(5000)});
+    const {data}=await boundedJson(response);
+    if(data?.status!=='preview')throw Error('preview-unavailable');
+    const machine=now(), textile=Date.parse(response.headers.get('date')??'');
+    if(!Number.isSafeInteger(textile)||!Number.isSafeInteger(machine)||machine<begin||
+      Math.max(machine,textile)-Math.min(begin,textile)>clockDriftMs)throw Error('clock-skew');
+    return {kind:'live-read-only',...validatePreview(data),machine,textile,source:'http-date'};
+  }
+  async function simulateSwap({transaction,gross,expiresAt,previewClock}) {
+    const state=await snapshot();
+    if(!clocksSafe({machine:state.machine,block:state.blockMs,textile:previewClock})||
+      !Number.isSafeInteger(expiresAt)||expiresAt-Math.max(state.machine,state.blockMs,previewClock)<20000)throw Error('clock-or-expiry');
+    if(typeof gross!=='bigint'||gross<=0n||gross>1000000n||state.allowance!==1000000n||state.token<gross||state.celo<900000000000000000n||
+      transaction.chainId!==Number(chain)||lc(transaction.from)!==lc(wallet)||lc(transaction.to)!==lc(reactor)||
+      transaction.nonce!==state.nonce||transaction.value!=='0x0'||!hexData(transaction.data))throw Error('simulation-precondition');
+    const suffix=tags.toDataSuffix('celo_a320d50f98ec').slice(2).toLowerCase();
+    const data=lc(transaction.data);
+    if(!data.endsWith(suffix)||data.slice(0,-suffix.length).includes(lc(tags.ERC_8021_MARKER).slice(2)))
+      throw Error('attribution-mismatch');
+    const call={from:wallet,to:reactor,value:'0x0',data:transaction.data};
+    const simulated=await callRpc('eth_call',[call,state.at]);
+    if(simulated!=='0x')throw Error('swap-return');
+    const gas=quantity(await callRpc('eth_estimateGas',[call,state.at]));
+    const price=quantity(await callRpc('eth_gasPrice'));
+    if(gas<=0n||price<=0n||gas*price>250000000000000000n)throw Error('gas-ceiling');
+    // Execution estimate only. Future prompts remain subject to the owner's final Rabby review.
+    return {kind:'live-read-only',gas,price,nonce:state.nonce,blockHash:state.blockHash,
+      executionEstimateWei:gas*price,allInVerified:false,calldataSha256:createHash('sha256').update(Buffer.from(call.data.slice(2),'hex')).digest('hex')};
+  }
+  async function recordedTransaction(hash) {
+    if(!hexData(hash,32))throw Error('invalid-transaction-hash');
+    if(quantity(await callRpc('eth_chainId'))!==chain)throw Error('chain-binding');
+    const [transaction,receipt]=await Promise.all([
+      callRpc('eth_getTransactionByHash',[hash]),callRpc('eth_getTransactionReceipt',[hash])
+    ]);
+    if(!transaction||!receipt)return {kind:'live-read-only',status:'unresolved'};
+    if(lc(transaction.hash)!==lc(hash)||lc(receipt.transactionHash)!==lc(hash)||
+      !hexData(receipt.blockHash,32)||lc(transaction.blockHash)!==lc(receipt.blockHash)||
+      quantity(transaction.blockNumber)!==quantity(receipt.blockNumber)) throw Error('receipt-binding');
+    const block=await callRpc('eth_getBlockByNumber',[receipt.blockNumber,false]);
+    if(!block||!hexData(block.hash,32)||lc(block.hash)!==lc(receipt.blockHash)||
+      quantity(block.number)!==quantity(receipt.blockNumber)) return {kind:'live-read-only',status:'unresolved'};
+    return {kind:'live-read-only',status:'observed',transaction,receipt};
+  }
+  async function textileStatus(rfqId,claimVault) {
+    if(typeof rfqId!=='string'||!/^rfq_[A-Za-z0-9_-]{1,256}$/.test(rfqId))throw Error('invalid-rfq-id');
+    const claim=claimVault.get(rfqId);
+    if(typeof claim!=='string'||!/^rfqc_[A-Za-z0-9_-]{1,512}$/.test(claim))throw Error('invalid-claim-token');
+    try {
+      const response=await transport('https://api.textilecredit.com/v2/rfq/'+encodeURIComponent(rfqId),{
+        method:'GET',redirect:'error',headers:{'X-Rfq-Claim':claim},signal:AbortSignal.timeout(5000)
+      });
+      const {data}=await boundedJson(response);
+      if(data?.rfqId!==rfqId||!['soliciting','quoted','no_quote','submitted','filled','failed','expired'].includes(data.status))throw Error();
+      if(data.status!=='filled')return {status:data.status};
+      if(data.chainId!==Number(chain)||lc(data.taker)!==lc(wallet)||lc(data.sellToken)!==lc(sellToken)||
+        lc(data.buyToken)!==lc(buyToken)||!hexData(data.txHash,32))throw Error();
+      const sellAmount=amount(data.sellAmount),buyAmount=amount(data.buyAmount),feeAmount=amount(data.feeAmount);
+      if(sellAmount===0n||sellAmount>1000000n||buyAmount===0n||feeAmount*100n>sellAmount) throw Error();
+      return {status:'filled',txHash:data.txHash,sellAmount,buyAmount,feeAmount};
+    } catch {throw Error('textile-status-unverified');}
+  }
+  function reconcileRecordedSwap(observation,expected,venue) {
+    const decoded=decodeRecordedSwap(observation,expected,{viem,tags});
+    if(venue?.status!=='filled'||lc(venue.txHash)!==lc(expected.hash)||venue.sellAmount!==decoded.debit||
+      venue.buyAmount!==decoded.credit||venue.feeAmount!==amount(expected.feeAmount)) throw Error('textile-status-mismatch');
+    return decoded;
+  }
+  return Object.freeze({preview,snapshot,simulateSwap,recordedTransaction,textileStatus,reconcileRecordedSwap});
+}
+

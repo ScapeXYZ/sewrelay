@@ -84,3 +84,33 @@ Neither option has passed.
 - Claude approved the public landing page as the first production frontend increment. Stop after local verification for independent review before the authenticated workspace increment. Deployment, financial execution and backend authorization changes are outside this approval.
 - Acquisition and testing ceilings are 20 CELO, 1 USDT and US$5 total. Use official faucets first. Stop above 10 CELO per registration or 0.05 USDT for a payment relay fee. The conditional R0 cap is 0.1 CELO and requires a separate ruling.
 - Owner-local provisioning is blocked pending an enforceable quote and a decision on the extra chain authorization. Its fee cap is 0.10 USDT. Keep at least 0.50 CELO after any grant and protect at least 0.30 USDT until revocation. The revocation fee cap is 0.25 USDT. The registered-session cap is 0.20 USDT with expiry at most 24 hours. Each real action needs individual owner approval. T00, T01 and M2 remain locked.
+
+## December 3 Textile direct G1 verification hold
+
+The source review found an unresolved difference between requested attribution celo_a320d50f98ec and repository-derived attribution celo_a9d770956611. Keep the requested tag unchanged pending the complete G1 ruling and attribution confirmation. No execution helper or live request was run. G4 and G5 remain locked. [Source findings and execution limits](runbooks/textile-direct.md)
+
+The owner subsequently authorized fixture-only G1 implementation while preserving the exact R0 attribution code for synthetic review. No live prompt or broadcast may be enabled before organizer assignment is confirmed and G1 is independently closed. Firm output must be within 2% of the latest same-size preview and within the existing sanity band, with at least 20 seconds of quote validity before a prompt. G2–G4 and G5 remain locked. [Offline verification](runbooks/textile-direct.md#offline-g1-implementation-evidence)
+
+The independent G1 corrections retain separate synthetic and read-only modes, tighten clock spread to 5,000 ms and leave all side-effecting actions locked. Neither the repository-derived tag nor any competing code is substituted for the existing R0 tag. The live staged workflow remains pending the blockers recorded in the direct runbook. [Independent G1 corrections](runbooks/textile-direct.md#independent-g1-review-corrections)
+
+## Textile preview isolation
+
+Reads Textile's public indicative preview on Celo mainnet. No firm quote, no swap, no payment.
+
+Only the sourcing presentation consumes indicative preview data. Persisted conversions are owner-entered, and sourcing policy and confirmation use existing persisted inputs and deterministic rules. Preview failure is independent of order intake, manual quotes, comparisons and sourcing confirmation. The isolated execution helper remains paused and live financial actions stay locked.
+
+## Loops attribution assignment confirmed
+
+The owner verified that the Loops Review page assigns celo_a320d50f98ec and confirms the SewRelay wallet, the tagged registration transaction, and ERC-8004 identity 10209. Preserve the assigned tag and identity. This closes only the attribution assignment blocker, with no change to financial execution authorization.
+
+## December 3 — Textile G1 simplification
+
+Claude authorized exact 1 USD approval before one single-order reactor RFQ.
+Firm rateRay is retained as evidence without applying a pricing formula.
+Use the existing preview and sanity checks, a 20-second clock observation
+and 30-second proof freshness, one documented stale-proof recovery, and
+deadline-based two- then five-minute waits under a three-request ceiling.
+Final Rabby fee review and redacted prompt screenshots are manual owner
+controls. The assigned tag, principal, fee ceilings, reserve and receipt
+checks are preserved. G1 remains open. G2 and later execution require their
+existing approvals. See [the Task D runbook](runbooks/textile-direct.md).
