@@ -221,3 +221,21 @@ Final Rabby fee review and redacted prompt screenshots are manual owner
 controls. The assigned tag, principal, fee ceilings, reserve and receipt
 checks are preserved. G1 remains open. G2 and later execution require their
 existing approvals. See [the Task D runbook](runbooks/textile-direct.md).
+
+## December 3 — Textile credential incident
+
+The owner confirmed revocation of the disclosed Textile credential in the
+provider dashboard. The owner reports that the replacement is stored outside
+the repository under Windows DPAPI and that private decryption and clipboard
+overwrite checks passed. The offline reviewer did not access the replacement.
+
+The revoked prefix was absent from both tracked worktrees, reachable Git
+history, and readable files in the reviewed local scope. No credential files
+were staged or tracked in either worktree. The ten historical Gitleaks
+findings matched public Celo token contract addresses. The local sweep could
+not read 66 artifacts, including locked browser-profile files. The sweep
+therefore covers readable files only.
+
+Dashboard revocation is owner-confirmed. Independent HTTP 401 verification
+remains pending. No API call was made during this review. Textile execution
+gates and the D3 stop remain in effect.
