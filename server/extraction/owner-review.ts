@@ -37,7 +37,7 @@ const short = (form:FormData,key:string) => {
 
 async function consent(db:Database,owner:string) {
   const {rows:[entry]} = await db.query<{choice:string;version:string;provider:string|null;recorded_at:Date}>(
-    "SELECT choice,version,provider,recorded_at FROM sewrelay.extraction_consents WHERE owner_id=$1 ORDER BY id DESC LIMIT 1",[owner]);
+    "SELECT choice,version,to_jsonb(consent)->>'provider' AS provider,recorded_at FROM sewrelay.extraction_consents consent WHERE owner_id=$1 ORDER BY id DESC LIMIT 1",[owner]);
   return entry ?? null;
 }
 

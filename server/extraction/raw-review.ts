@@ -100,7 +100,7 @@ async function allowLive(db:Database,ownerId:string,providerId:string) {
   const active = configuredProvider(ownerId);
   if (active?.provider.id!==providerId) return null;
   const {rows:[choice]} = await db.query<{provider:string|null}>(
-    "SELECT provider FROM sewrelay.extraction_consents WHERE owner_id=$1 ORDER BY id DESC LIMIT 1",[ownerId]);
+    "SELECT to_jsonb(consent)->>'provider' AS provider FROM sewrelay.extraction_consents consent WHERE owner_id=$1 ORDER BY id DESC LIMIT 1",[ownerId]);
   return choice?.provider===providerId ? active : null;
 }
 
