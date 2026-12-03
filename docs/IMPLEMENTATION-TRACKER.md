@@ -25,3 +25,6 @@ Manual orders, manual supplier quotations, deterministic comparison, owner sourc
 Reads Textile's public indicative preview on Celo mainnet. No firm quote, no swap, no payment.
 
 Live AI, Textile conversion, Altana provisioning and supplier payment are unavailable. Pilot stage. No independent pilot was secured. The review uses 001–016 plus 021 and excludes the live-AI migrations 017–020.
+## Pending presentation correction
+
+The owner confirmed deployment of dfe7f70 and froze the deployed frontend. Remove the landing page Project status section in a later, separately approved presentation change. Retain the truthful independent-pilot disclosure in the project evidence and submission. No frontend change is part of this checkpoint.

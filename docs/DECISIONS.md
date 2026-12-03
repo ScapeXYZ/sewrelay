@@ -77,6 +77,13 @@ Neither option has passed.
 - The historical 8.622152447932545797 CELO fee is below the revised per-registration threshold. A fresh quote and a verified reserve remain necessary before any execution approval.
 - R0 preparation is authorized for a draft agent card and unsigned registration simulation. The December 2, 12:00 WAT checkpoint remains conditional. No signing, `createWallet`, registration, funding or other financial action is approved here. T00, T01 and M2 remain **LOCKED**.
 
+### Owner-local provisioning ruling
+
+- Claude authorizes owner-local provisioning with the existing funded admin signer, followed by quotes and a separately gated session grant. Each action requires individual owner approval. This record does not approve any particular signature, relay request or grant.
+- Maximum provisioning fee **0.10 USD₮**. Minimum post-grant balance **0.50 CELO**. Protect at least **0.30 USD₮** until revocation. Maximum revocation fee **0.25 USD₮**. The registered-session cap is **0.20 USD₮**, superseding the previous 0.15 USD₮ selection, and expiry is at most **24 hours**.
+- Other limits remain in effect, including **20 CELO**, **1 USD₮** and **$5** total acquisition and testing costs, the **10 CELO** per-registration stop, **0.05 USD₮** payment relay fee stop and conditional **0.1 CELO** R0 limit. T00, T01 and M2 remain **LOCKED**.
+- Provisioning is **BLOCKED** under the pinned SDK. Its upgrade preparation does not provide an enforceable provisioning fee quote, and the Celo configuration also requests Ethereum mainnet authorization. Require a supported quote and a scope decision before presenting an approval prompt. [Provisioning review](runbooks/M1.md#owner-local-provisioning-review)
+
 ## December 1 execution ruling
 
 - Render is the approved primary host. The friend's VPS is parked. Never stop, replace, upgrade, delete, restart or interfere with any existing service on that VPS.
@@ -84,6 +91,106 @@ Neither option has passed.
 - Claude approved the public landing page as the first production frontend increment. Stop after local verification for independent review before the authenticated workspace increment. Deployment, financial execution and backend authorization changes are outside this approval.
 - Acquisition and testing ceilings are 20 CELO, 1 USDT and US$5 total. Use official faucets first. Stop above 10 CELO per registration or 0.05 USDT for a payment relay fee. The conditional R0 cap is 0.1 CELO and requires a separate ruling.
 - Owner-local provisioning is blocked pending an enforceable quote and a decision on the extra chain authorization. Its fee cap is 0.10 USDT. Keep at least 0.50 CELO after any grant and protect at least 0.30 USDT until revocation. The revocation fee cap is 0.25 USDT. The registered-session cap is 0.20 USDT with expiry at most 24 hours. Each real action needs individual owner approval. T00, T01 and M2 remain locked.
+
+### December 2, 2026 — R0 budget reconciliation
+
+Claude reviewed the historical SewRelay funding:
+
+- Gate.io deposit 1: 19.125 CELO.
+- Gate.io deposit 2: 18.11 CELO.
+- Faucet claim: 0.25 CELO.
+- Total received: 37.485 CELO.
+- Converted to USDT: 17.5 CELO.
+- Approval network fee: 0.01031805 CELO.
+- Swap network fee: 0.08574947 CELO.
+- Remaining balance: approximately 19.88893248 CELO.
+- Previously verified USDT balance: 1.014927 USDT.
+
+Claude ruled that the 20 CELO and 1 USDT acquisition
+envelope was not breached because part of the acquired
+CELO was converted into USDT. Planned USDT usage remains
+limited to 1 USDT.
+
+Actual fiat acquisition costs, including trading and
+withdrawal fees, remain pending Gate.io statement review.
+Any USD 5 overrun requires recorded owner acceptance.
+
+No further purchases without advance approval.
+
+R0 clearance remains valid subject to all existing
+preconditions and a maximum total transaction fee of
+0.1 CELO. Only one registration transaction is permitted.
+
+Regression results:
+- RED failure reproduced.
+- GREEN: 17/17 passed.
+- Preflight: 24/24 passed.
+- Parameter comparisons: 8/8 passed.
+- Calldata hash unchanged.
+- Regression logs preserved locally and hash-verified.
+
+M1 remains closed. T00, T01 and M2 remain locked.
+No independent pilot was secured.
+
+
+### R0 acquisition cost confirmation
+
+The owner confirmed on December 2, 2026, that total
+acquisition costs, including fees, were below USD 5.
+
+Evidence classification: owner-reported.
+Exact fiat amount and Gate.io statements remain unverified.
+Blockscout screenshots corroborate the deposits and swap.
+
+No further purchases authorized.
+
+
+## December 2, 2026 - R0 registration verification
+
+R0 identity registration completed on Celo mainnet.
+
+- Chain ID: 42220
+- Agent ID: 10209
+- Owner: 0xfb156464412d4FB0b87802c9cfDb5833dd7C648d
+- Registry: 0x8004a169fb4a3325136eb29fa0ceb6d2e539a432
+- Transaction: 0x59557cc499b4439b3a68767c54f034dbd0daf68aa4a5da219a19d466842bbbce
+- Block: 84309164
+- Actual transaction fee: 0.050089995 CELO
+- Mined calldata verification: 8/8 PASS
+- Mint, ownership and URI verification: 5/5 PASS
+- Registered event: PASS
+- Metadata SHA256: 2e7bb87865293aba2458090b062839463e9b612110ed7a12fd649efb6f73dfd6
+- Metadata integrity: PASS
+- Attribution SDK: @celo/attribution-tags 0.7.0
+- Attribution code: celo_a320d50f98ec
+- Exactly one decoded attribution code: PASS
+- Schema ID: 0
+- Public profile: https://8004scan.io/agents/celo/10209
+- Loops agent wallet on file: confirmed
+- Loops tag seen on-chain: confirmed
+- Loops ERC-8004 identity registered: confirmed
+
+### Gas deviation
+
+Rabby adjusted the prepared gas parameters.
+The signed maximum execution fee was 0.109754055 CELO,
+above the authorized 0.1 CELO ceiling.
+The actual transaction fee remained below that ceiling.
+Claude accepted the deviation without a remedial transaction.
+The original signing prompt was not captured.
+
+### Current limitations
+
+This is identity registration only.
+Loops recognizes the registration and attribution tag.
+Qualifying payment traction and track eligibility remain unconfirmed.
+The registered metadata remains inactive.
+No live AI, Altana execution, Textile FX conversion,
+independent pilot or completed financial job is claimed.
+
+Repository association and final submission remain pending.
+Existing financial approval gates remain unchanged.
+T00, T01 and M2 remain locked.
 
 ## December 3 Textile direct G1 verification hold
 
