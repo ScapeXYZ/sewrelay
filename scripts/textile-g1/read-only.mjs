@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { clocksSafe, clockDriftMs } from './lifecycle.mjs';
+import { clockDriftMs } from './lifecycle.mjs';
+import { quoteWindow } from './handoff.mjs';
 
 const rpcUrl='https://celo-rpc.publicnode.com';
 const previewUrl='https://api.textilecredit.com/v2/rfq/preview';
@@ -145,8 +146,7 @@ export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now}) {
   }
   async function simulateSwap({transaction,gross,expiresAt,previewClock}) {
     const state=await snapshot();
-    if(!clocksSafe({machine:state.machine,block:state.blockMs,textile:previewClock})||
-      !Number.isSafeInteger(expiresAt)||expiresAt-Math.max(state.machine,state.blockMs,previewClock)<20000)throw Error('clock-or-expiry');
+    quoteWindow(expiresAt,{machine:state.machine,block:state.blockMs,textile:previewClock},now());
     if(typeof gross!=='bigint'||gross<=0n||gross>1000000n||state.allowance!==1000000n||state.token<gross||state.celo<900000000000000000n||
       transaction.chainId!==Number(chain)||lc(transaction.from)!==lc(wallet)||lc(transaction.to)!==lc(reactor)||
       transaction.nonce!==state.nonce||transaction.value!=='0x0'||!hexData(transaction.data))throw Error('simulation-precondition');

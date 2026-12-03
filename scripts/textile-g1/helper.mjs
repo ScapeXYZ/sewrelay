@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { recordedPreview, validatePreview, readOnlyAdapters } from './read-only.mjs';
 import { clocksSafe, reviewPromptFee } from './lifecycle.mjs';
+import { bindQuoteEvidence, openHandoff } from './handoff.mjs';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { closeSync, fsyncSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -173,7 +174,7 @@ export function review(s) {
   const unsigned={type:'eip1559',chainId:chain,from:wallet,to:reactor,value:'0x0',data:tagged,nonce:swapNonce};
   const plan={unsigned,approval:exactApproval,approvalCost:approvalGas.total,gross,buyAmount,fee,rateRay:q.rateRay,
     proofHash:v.hashTypedData(proofs(s.clock.machine,s.proofNonce)),calldataHash:v.keccak256(tagged)};
-  return plan;
+  return bindQuoteEvidence(plan,d.rfqId,expiry(q.expiresAt),expiry(q.latestOrderDeadline));
 }
 function verifyApproval(s,plan) {
     const a=s.approvalReceipt;
@@ -290,10 +291,21 @@ export function fixture(variant='baseline') {
 const browser=`const token=document.querySelector('meta[name=session]').content;
 const output=document.querySelector('pre');
 let revision=0;
+let handoffRevision=0;
 async function show(){
   const state=await fetch('/state',{headers:{'x-sewrelay-session':token}}).then(r=>r.json());
-  revision=state.revision;output.textContent=JSON.stringify(state,null,2);
+  revision=state.revision;handoffRevision=state.handoff?.revision??0;output.textContent=JSON.stringify(state,null,2);
 }
+document.querySelector('#handoff-review')?.addEventListener('click',async()=>{
+  const confirmation=document.querySelector('#confirmation');
+  const gate=document.querySelector('#gate').value;
+  const typed=confirmation.value;
+  confirmation.value='';
+  const response=await fetch('/handoff',{method:'POST',headers:{'content-type':'application/json','x-sewrelay-session':token},
+    body:JSON.stringify({gate,confirmation:typed,revision:handoffRevision})});
+  if(response.ok) await show();
+  else output.textContent=JSON.stringify(await response.json(),null,2);
+});
 for(const button of document.querySelectorAll('button[data-step]')){
   button.addEventListener('click',async()=>{
     const response=await fetch('/step',{method:'POST',headers:{'content-type':'application/json','x-sewrelay-session':token},
@@ -351,19 +363,22 @@ function openJournal(root) {
   };
 }
 const liveActions=new Set(['proof','firm','approve','broadcast','payment','cleanup','sign']);
-export async function start({root=mkdtempSync(join(tmpdir(),'sewrelay-g1-')),sample,mode='synthetic-fixture',adapters}={}) {
+export async function start({root=mkdtempSync(join(tmpdir(),'sewrelay-g1-')),sample,mode='synthetic-fixture',adapters,handoffReview=false}={}) {
   check(['synthetic-fixture','live-read-only'].includes(mode),'invalid-mode');
+  check(handoffReview===false||handoffReview===true&&mode==='live-read-only','mode-conflict');
   if(mode==='synthetic-fixture') sample??=fixture();
   else {
     check(!sample,'mode-conflict');
     adapters??=createReadOnlyAdapters();
   }
   const journal=openJournal(root);
+  const handoff=handoffReview?openHandoff(root):null;
   const token=randomBytes(32).toString('hex');
   let origin,plan;
   // Review and reconciliation advance one logical revision each. Intent files are internal.
   const state=()=>{
-    if(mode==='live-read-only') return {phase:'read-only',revision:0,mode,live:'locked'};
+    if(mode==='live-read-only') return {phase:'read-only',revision:0,mode,live:'locked',
+      ...(handoff?{handoff:handoff.state}:{})};
     const {phase,revision,...evidence}=journal.state;
     if(phase==='reviewed'&&!plan) return {phase:'recovery-hold',revision:1,mode:'synthetic-fixture',live:'locked'};
     if(phase.endsWith('-intent')) return {phase:'recovery-hold',revision:Math.ceil(revision/2),mode:'synthetic-fixture',live:'locked'};
@@ -385,15 +400,25 @@ export async function start({root=mkdtempSync(join(tmpdir(),'sewrelay-g1-')),sam
       }
       if(req.method==='GET'&&req.url==='/') {
         res.writeHead(200,{...headers,'content-type':'text/html; charset=utf-8'});
-        return res.end('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="session" content="'+token+'"><title>SewRelay Textile G1</title><main><h1>SewRelay Textile G1</h1><p>'+ (mode==='live-read-only'?'Read-only chain and indicative preview. Live wallet actions are locked.':'Synthetic fixture only. Live wallet actions are locked.') +'</p><button id="wallet">Check connected wallet</button><p id="connection"></p>'+(mode==='live-read-only'?'<button data-step="inspect">Check chain and preview</button>':'<button data-step="review">Review fixture</button> <button data-step="reconcile">Reconcile fixture</button>')+'<pre aria-live="polite"></pre></main><script src="/ui.js"></script></html>');
+        const reviewControls=handoff?'<section><h2>Handoff review</h2><p>Type REVIEW followed by the gate and run ID shown below. This records review intent only.</p><label for="gate">Gate</label> <select id="gate"><option>G2</option><option>G3</option><option>G4</option><option>G5</option><option>G6</option></select> <label for="confirmation">Confirmation</label> <input id="confirmation" autocomplete="off"> <button id="handoff-review">Record review</button></section>':'';
+        return res.end('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="session" content="'+token+'"><title>SewRelay Textile G1</title><main><h1>SewRelay Textile G1</h1><p>'+ (mode==='live-read-only'?'Read-only chain and indicative preview. Live wallet actions are locked.':'Synthetic fixture only. Live wallet actions are locked.') +'</p><button id="wallet">Check connected wallet</button><p id="connection"></p>'+(mode==='live-read-only'?'<button data-step="inspect">Check chain and preview</button>':'<button data-step="review">Review fixture</button> <button data-step="reconcile">Reconcile fixture</button>')+reviewControls+'<pre aria-live="polite"></pre></main><script src="/ui.js"></script></html>');
       }
-      if(req.method!=='POST'||req.url!=='/step') return json(404,{error:'not-found'});
+      if(req.method!=='POST'||!['/step','/handoff'].includes(req.url)) return json(404,{error:'not-found'});
       if(req.headers.origin!==origin||!authenticated) return json(403,{error:'local-request-required'});
+      if(req.url==='/handoff'&&!handoff) return json(423,{error:'live-locked'});
       if(req.headers['content-type']!=='application/json') return json(400,{error:'invalid-request'});
       const chunks=[];let size=0;
       for await (const chunk of req) {size+=chunk.length;if(size>1024)return json(413,{error:'invalid-request'});chunks.push(chunk);}
       let input;
       try {input=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{return json(400,{error:'invalid-request'});}
+      if(req.url==='/handoff'){
+        if(!input||Object.keys(input).sort().join(',')!=='confirmation,gate,revision'||
+          typeof input.confirmation!=='string'||typeof input.gate!=='string'||!Number.isSafeInteger(input.revision))
+          return json(400,{error:'invalid-request'});
+        try {handoff.activate(input.gate,input.confirmation,input.revision);}
+        catch {return json(409,{error:'handoff-held'});}
+        return json(200,state());
+      }
       if(!input||Object.keys(input).sort().join(',')!=='action,revision'||typeof input.action!=='string'||!Number.isSafeInteger(input.revision)) return json(400,{error:'invalid-request'});
       if(liveActions.has(input.action)) return json(423,{error:'live-locked'});
       if(mode==='live-read-only') {
@@ -431,9 +456,10 @@ export async function start({root=mkdtempSync(join(tmpdir(),'sewrelay-g1-')),sam
 }
 if(process.argv[1]&&pathToFileURL(realpathSync(process.argv[1])).href===import.meta.url){
   const args=process.argv.slice(2);
-  const mode=args.length===1&&args[0]==='--read-only'?'live-read-only':'synthetic-fixture';
-  if(mode==='synthetic-fixture'&&args.length!==0&&!(args.length===2&&args[0]==='--resume')) throw Error('Use --read-only or --resume with a synthetic state directory.');
-  const server=await start({root:args[1],mode});
+  const handoffReview=args[0]==='--handoff-review'&&args.length<=2;
+  const mode=handoffReview||args.length===1&&args[0]==='--read-only'?'live-read-only':'synthetic-fixture';
+  if(mode==='synthetic-fixture'&&args.length!==0&&!(args.length===2&&args[0]==='--resume')) throw Error('Use --read-only, --handoff-review, or --resume with a state directory.');
+  const server=await start({root:args[1],mode,handoffReview});
   process.stdout.write(mode+': '+server.url+'\nRedacted state: '+server.root+'\n');
 }
 

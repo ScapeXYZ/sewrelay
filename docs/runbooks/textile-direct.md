@@ -137,3 +137,60 @@ The simplified state transitions are fixture-only. The helper still has no
 live proof, firm-request, or wallet mutation route. Independently review the
 fixture and address-book evidence before G1 closure. Real prompt evidence and
 live receipt/status reconciliation require their own execution approvals.
+
+## D3 protocol-independent handoff review (2026-12-03 UTC)
+
+Run node scripts/textile-g1/helper.mjs --handoff-review to create a local review
+journal. Supply its printed state directory as the second argument to inspect
+the same run after restart. The default /handoff route returns 423. The review
+path requires the startup flag, loopback Host, exact Origin, the session token,
+the current revision, and REVIEW followed by gate ID and run ID in the page.
+This is explicit local input, not independent proof of human presence.
+No activation dispatches an RFQ or opens a wallet signing or broadcast prompt.
+The browser can call only the same-origin helper.
+
+| Gate | Required review evidence |
+|---|---|
+| G2 | New run. Exact pinned-reactor approval remains subject to its tagged transaction and manual prompt checks. |
+| G3 | Verified G2 receipt and full allowance. Retry requires a fresh owner-approved proof. |
+| G4 | Bound quote, matching simulation hash, confirmed allowance, and at least 20 seconds on the conservative observed clock. Actual prompt creation remains locked. |
+| G5 | Optional. Verified G4 settlement and independent payment authorization. Synthetic evidence does not authorize live payment. |
+| G6 | Known positive remaining allowance after optional payment, abandonment, or reconciled failure. Unknown outcomes remain held. |
+
+The journal writes an exclusive, flushed intent before any handoff. It stores
+only structural state, bounded amounts, timestamps and hashes. Restart with
+an intent but no hash holds the outcome. A recorded hash permits reconciliation
+only. The offline fixture harness supplies verified receipt or quote observations;
+the review page accepts no browser-supplied receipt, deadline, proof or caller
+identity. Only G2 can be reviewed from a newly started page without those
+server-side observations.
+
+Verified quote evidence binds the RFQ identity and validated deadlines to the
+calldata hash. The recovery path waits 120 seconds after the bound deadline or
+prior request time, whichever is later, then 300 seconds for the second wait.
+An unknown deadline denies the retry. Three G3 request intents is the maximum.
+A documented proof-related 401 permits one fresh-proof recovery if the count
+allows. No trusted venue caller observation exists for this keyless wiring,
+so unsigned retries remain disabled. Local identifiers cannot satisfy the
+11-hour continuity requirement. Expiry uses the observed chain offset and
+requires fresh observations. The actual wallet prompt and final manual Rabby
+fee review remain a future gated handoff. No stage has immutable fee enforcement.
+
+D3 keeps the keyless attribution blocker open. The official Celo Address Book
+lists LimitOrderReactor 0xa9AA0a64769cBed4d3B1Ceb4Df01CdE915C235b3 on chain 42220,
+matching the helper and preflight adapter. The RFQ docs identify quote.reactor
+as the allowance target and transactions.swap as the transaction. Responses
+must still match the pinned route; Operator Vault routes remain unsupported.
+The docs do not establish local suffix insertion for keyless direct EOA swaps.
+No partner-key mode was added.
+
+The owner confirmed the revoked Textile key in the dashboard. Independent
+HTTP 401 verification remains pending. The offline incident sweep had
+66 unreadable artifacts. Credential material was not accessed during D3.
+
+References previously fetched 2026-12-03 UTC:
+https://fx-docs.textilecredit.com/protocol/address-book#celo-chain-42220
+https://fx-docs.textilecredit.com/api/v2/authentication.html
+https://fx-docs.textilecredit.com/api/v2/rfq.html
+https://fx-docs.textilecredit.com/api/v2/errors.html
+https://docs.celo.org/operate/specification/transaction-fees
