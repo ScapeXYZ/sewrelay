@@ -251,3 +251,18 @@ gates and the D3 stop remain in effect.
 - Live extraction did not meet acceptance criteria. The `quotation_text_v1` controlled retest stopped on `synthetic-nigerian-quote`, run `49c04b42-b1ee-47b2-a9ae-21962a5d993b`. Both HTTP 200 attempts failed the local wire schema at `labor` with `schema_invalid_shape`, before grounding. Manual fallback returned zero of six expected fields. The trace records no injection flag. The rejected value and exact shape predicate cannot be reconstructed from the sanitized category. The USD and Pidgin retests and the remainder of the 35-case evaluation were not dispatched.
 - Keep Anthropic, Groq and OpenAI disabled with `SEWRELAY_LIVE_AI=0`. Keep manual quotation entry and clearly labeled local recorded-fixture processing available. No more live attempts, provider changes or extraction corrections are authorized by this closeout. No process was listening on the local evaluation port 3018 at verification. Ledger and historical runs were left intact. Send the evidence to Claude for review before any further live work.
 - The controlled retest recorded 231 input and 59 completion tokens per attempt and USD 0.000116 combined in conservative ledger charges. The last dashboard amount entered by the owner was USD 0.00 before this run and is not a reconciled invoice. Preserve the four earlier Groq failures, six earlier OpenAI failures, and both retest failures. [Groq trial](evidence/ai-eval/groq-2026-12-01.md) · [Earlier OpenAI trial](evidence/ai-eval/openai-luna-local.md) · [Complete controlled retest report](evidence/ai-eval/openai-luna-text-v1.md) · [Sanitized attempt journal](evidence/ai-eval/openai-luna-text-v1.json)
+
+## December 4 — C3 presentation test acceptance
+
+Claude accepted C3 candidate 14787cc9f034b9edb986e4387983aa503dec5b29 and
+the supersession of the older AI-branch test, “landing leads with the owner
+workspace and an illustrative three-step workflow.” Public main had already
+replaced it with “landing opens the real sign-in and shows the four-stage
+journey.” Retaining the replacement preserves the accepted landing journey
+and real sign-in link while asserting “Pay your supplier,” “Not live yet,”
+and “No firm quote, no swap, no payment.”
+
+The Pay stage presents readiness only. A sourcing confirmation does not
+authorize or execute a payment. Live AI, firm Textile requests, swaps and
+supplier payments remain disabled. Existing wallet, attribution and financial
+execution gates stay in force.
