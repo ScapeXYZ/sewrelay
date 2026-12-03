@@ -33,8 +33,8 @@ const quantity=(s)=> {
 const hexData=(s,bytes)=>typeof s==='string'&&/^0x(?:[a-f0-9]{2})*$/i.test(s)&&(bytes===undefined||s.length===2+bytes*2);
 export function assessRecordedFee(transaction,receipt) {
   // Only assess native Celo EIP-1559 receipts with explicit fee components.
-  if(transaction.type!=='0x2'||receipt.type!=='0x2'||transaction.feeCurrency!=null||
-    receipt.l1Fee==null||receipt.operatorFeeScalar==null||receipt.operatorFeeConstant==null) return {status:'unverified'};
+  if(transaction.type!=='0x2'||receipt.type!=='0x2'||(transaction.feeCurrency!==null&&transaction.feeCurrency!==undefined)||
+    (receipt.l1Fee===null||receipt.l1Fee===undefined)||(receipt.operatorFeeScalar===null||receipt.operatorFeeScalar===undefined)||(receipt.operatorFeeConstant===null||receipt.operatorFeeConstant===undefined)) return {status:'unverified'};
   const used=quantity(receipt.gasUsed),price=quantity(receipt.effectiveGasPrice);
   if(used===0n||used>quantity(transaction.gas)||price>quantity(transaction.maxFeePerGas)) throw Error('receipt-fee-binding');
   // A nonzero scalar needs the active fork formula. Refuse to infer it from a receipt.

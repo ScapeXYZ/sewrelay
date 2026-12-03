@@ -180,7 +180,7 @@ export function verifySyntheticReceipt(envelope, observation, { viem }) {
     actual.blockHash === blockHash && receipt.blockHash === blockHash &&
     actual.blockNumber === blockNumber && receipt.blockNumber === blockNumber &&
     receipt.status === "0x1" && receipt.from === expected.from && receipt.to === expected.to &&
-    actual.chainId === "0xa4ec" && actual.feeCurrency == null &&
+    actual.chainId === "0xa4ec" && (actual.feeCurrency === null || actual.feeCurrency === undefined) &&
     (actual.accessList === undefined || Array.isArray(actual.accessList) && actual.accessList.length === 0) &&
     actual.authorizationList === undefined &&
     Object.keys(expected).filter(key => key !== "chainId").every(key => actual[key] === expected[key]),
