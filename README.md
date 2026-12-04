@@ -6,7 +6,12 @@ The owner workspace supports manual intake and revisions, manual quotations, det
 
 Reads Textile's public indicative preview on Celo mainnet. No firm quote, no swap, no payment.
 
-Preview values cannot change saved conversion estimates, policy results or sourcing confirmation. Live AI, Textile conversion, Altana provisioning and supplier payment are unavailable. Sourcing confirmation does not move money. Recipient wallet control remains unverified.
+Preview values cannot change saved conversion estimates, policy results or sourcing confirmation. Sourcing confirmation records a decision without authorizing money movement. Supplier payment is unavailable and recipient wallet control remains unverified.
+
+- **Textile.** The owner-local helper has passed G1 source and offline acceptance. Conversion and payment are unavailable in the application. Pre-G2 chain and wallet observations are separate from execution approval. No verified Textile conversion or supplier payment through this flow has been published. [Execution runbook](docs/runbooks/textile-direct.md)
+- **AI.** Fixture extraction is available. Live provider adapters and exact-source grounding are implemented and offline-tested. The live trials did not meet acceptance, and the hosted workflow is fixture-only. Unrecognized or rejected suggestions go to manual entry. [Evaluation evidence](docs/evidence/ai-eval)
+- **Altana.** Provisioning is excluded. The pinned SDK produced an EIP-7702 authorization with wildcard chain ID 0, outside the approved chain-scoping requirement. [Provisioning findings](docs/evidence/m1/provisioning-chain-scope.md)
+- **Pilot.** The [outreach record](docs/pilot/outreach-log.md) has no recorded entries. No independent pilot, transaction, or verified commercial outcome was secured.
 
 Celo ERC-8004 identity **#10209** is registered on mainnet. [Registration receipt](https://celoscan.io/tx/0x59557cc499b4439b3a68767c54f034dbd0daf68aa4a5da219a19d466842bbbce). See the [review submission](docs/SUBMISSION.md) and [implementation tracker](docs/IMPLEMENTATION-TRACKER.md).
 
@@ -46,7 +51,7 @@ foreach ($id in $ids) {
 }
 ```
 
-Use a private PostgreSQL password file if local scram authentication requires one. The explicit selection preserves the numbering gap. It applies **001–016 and 021** only. Migrations 017–020 from the frozen release candidate are excluded. The migration files own their transactions. The procedure is for fresh databases and must not be replayed over existing judge objects.
+Use a private PostgreSQL password file if local scram authentication requires one. The explicit selection preserves the numbering gap. It applies **001–016 and 021** only. Migrations 017–020 are present for live-AI development and are excluded from this fixture-only setup. The migration files own their transactions. The procedure is for fresh databases and must not be replayed over existing judge objects.
 
 As the local cluster administrator, grant `sewrelay_app` to `sewrelay_review_app`, remove `CREATEROLE` from `sewrelay_review_migrator`, and restrict database connections to the intended logins:
 
@@ -67,3 +72,8 @@ node scripts/seed-judge.mjs
 The judge seeder creates three synthetic examples. Re-running it updates the judge credential and invalidates judge sessions while retaining one copy of each example. Start the application with the restricted app login URL in `SEWRELAY_DATABASE_URL`. Use `/login` for the owner and `/judge/login` for the judge. Keep credentials out of files tracked by Git.
 
 Run `npm run test:presentation` after building. `npm test` runs offline tests. For the write-capable database suite, use a separate fresh disposable database and set `SEWRELAY_TEST_ADMIN_URL` and `SEWRELAY_TEST_APP_URL` privately. Then run `npm run test:db`. See the [historical test harness notes](docs/PHASE-8A-2B.md#database-rerun).
+## Demonstrate the integrated workflow
+
+Use an isolated local database seeded with synthetic records. Sign in at /login, create an order, enter exact quotation terms, compare the available suppliers and confirm a sourcing choice. Matching recorded fixtures can illustrate the owner-reviewed extraction path. For other quotations, enter the fields manually. Show the payment boundary and open /evidence for the separate registration and team-execution records. Use the [December 6 narration and shot list](docs/DEMO-DECEMBER-6.md).
+
+The application reads only the checked-in publication manifest at [Tier 1 evidence](docs/evidence/tier-one-execution.json). The empty manifest is intentional until a real team conversion has passed independent receipt, Transfer and attribution verification and its sanitized record is approved for publication. Its schema check verifies local consistency. An explorer URL or a syntactically valid hash alone does not prove execution. The display grants no financial permission.

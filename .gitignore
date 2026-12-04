@@ -33,6 +33,10 @@ evidence/
 !/app/evidence/
 /app/evidence/*
 !/app/evidence/page.tsx
+!/app/evidence/tier-one.ts
+!/docs/evidence/
+/docs/evidence/*
+!/docs/evidence/tier-one-execution.json
 private-evidence/
 private/
 

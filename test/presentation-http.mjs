@@ -38,6 +38,17 @@ test("public presentation renders without an owner session or database", async t
         assert.match(html, /Reads Textile(?:&#x27;|')s public indicative preview on Celo mainnet\. No firm quote, no swap, no payment\./);
       }
     });
+    await t.test("empty execution evidence and the Pay stage make no transaction success claim", async () => {
+      const evidence = (await (await fetch(origin + "/evidence")).text()).replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, "");
+      const panel = /<section[^>]*id="textile-evidence"[^>]*>[\s\S]*?<\/section>/.exec(evidence)?.[0];
+      assert.ok(panel);
+      assert.match(panel, /No Textile conversion or payment has been executed through this flow\./);
+      assert.match(panel, /Test activity by the project team\. No independent user\. Not a Textile-track qualification\. Loops crediting of the tag is unconfirmed\./);
+      assert.doesNotMatch(panel, /Transaction succeeded|Verified Textile conversion|0x[0-9a-f]{64}/i);
+      assert.match(evidence, /View the registration transaction/);
+      const landing = await (await fetch(origin + "/")).text();
+      assert.match(landing, /<h3>Pay your supplier<\/h3>[\s\S]*?<small>Not live yet<\/small>/);
+    });
     await t.test("orders still requires an owner session", async () => {
       const response = await fetch(origin + "/orders", { redirect: "manual" });
       if (response.status === 307) {

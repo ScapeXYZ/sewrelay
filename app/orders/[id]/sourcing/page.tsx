@@ -233,6 +233,7 @@ export default async function SourcingPage({ params, searchParams }: {
     <section className="panel form-panel" id="pay" aria-label="Payment readiness">
       <h2>Pay your supplier.</h2>
       <p>Payments are disabled. A sourcing confirmation records your decision and does not authorize a transaction.</p>
+      <p><Link href="/evidence#textile-evidence">View public transaction evidence</Link></p>
       {!paymentAuthorization.authorized && <h3>Settlement authorization blocked</h3>}
       {financial.status === "blocked" && <ul>{financial.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>}
     </section>

@@ -6,7 +6,14 @@ SewRelay is a procurement workspace for small makers. The owner can record an or
 
 Reads Textile's public indicative preview on Celo mainnet. No firm quote, no swap, no payment.
 
-Live AI, Textile conversion, Altana provisioning and supplier payments are unavailable. A sourcing confirmation does not move money. All demonstration orders and quotations are synthetic. There are no independent transactions or verified commercial outcomes.
+All demonstration orders and quotations are synthetic. A sourcing confirmation records a decision without authorizing money movement. Supplier payments are unavailable, and recipient wallet control remains unverified.
+
+- **Textile.** The owner-local keyless helper passed G1 acceptance. The application shows an indicative preview and has no conversion execution route. The separate pre-G2 evidence and approval conditions still apply. There is no verified team conversion or payment published for this flow. [Runbook](runbooks/textile-direct.md) · [Publication manifest](evidence/tier-one-execution.json)
+- **AI.** The deployed experience is fixture-only with manual fallback. The live adapters and exact-source workflow are implemented and offline-tested. Live acceptance remains pending after failed trials. [Evaluation evidence](evidence/ai-eval)
+- **Altana.** The pinned SDK returned a wildcard EIP-7702 authorization with chain ID 0. That exceeds the approved scope, so provisioning is excluded. [Chain-scope evidence](evidence/m1/provisioning-chain-scope.md)
+- **Outreach.** The [outreach log](pilot/outreach-log.md) contains no recorded entries. No independent pilot, independent transaction or verified commercial outcome was secured.
+
+Test activity by the project team. No independent user. Not a Textile-track qualification. Loops crediting of the tag is unconfirmed.
 
 ## Identity evidence
 
@@ -18,7 +25,17 @@ ERC-8004 identity **#10209** was minted on Celo mainnet, chain **42220**. The mi
 
 The registration is identity evidence. It does not establish sponsor execution or pilot traction. Reproduce the candidate from the [README](../README.md). Keep the hosted release, local candidate, and public commit distinct in review.
 
+## Setup, testing and recording
+
+Build with Node.js 24.14.1 and use PostgreSQL 16 with migrations 001–016 and 021 for the fixture-only review database. Follow the [README](../README.md) for restricted roles, account seeding, the offline suites and the production build. Use only clearly labeled synthetic data for the demo.
+
+Open / for the landing page, /login for the owner workspace, /judge/login for read-only synthetic access, /agent for the ERC-8004 identity, and /evidence for the independent-pilot disclosure, registration receipt and separate team execution panel. Use the [December 6 recording script](DEMO-DECEMBER-6.md). Keep the extraction and Textile evidence scenes conditional on actual acceptance and a verified result.
+
 ## External market context
 
 - SMEDAN’s digital transformation blueprint cites the 2021 NBS and SMEDAN survey estimate of 39.7 million MSMEs and discusses uneven adoption of digital tools in operations. The estimate covers the broad national sector and cannot size demand for this workflow or establish that any business would adopt it. [SMEDAN blueprint, sections 1.1–1.2](https://conference.smedan.gov.ng/resources/msme-digital-transformation-blueprint-nigeria.pdf)
 - The World Bank’s 2014–2015 Nigeria Enterprise Survey covered formal non-agricultural businesses and examined costs, inputs, labor and business constraints. Its sampling scope and age limit inference about today’s informal or micro makers and their procurement routines. [World Bank survey methodology](https://microdata.worldbank.org/catalog/2361/study-description)
+
+### Evidence publication rule
+
+The application renders transaction success only from the checked-in sanitized manifest. Before adding a record, compare the canonical Celo receipt and exact USD₮ debit and cNGN credit through the approved G4 reconciliation, verify the assigned tag exactly once, and have the sanitized projection approved. Do not copy the journal or RFQ payload. The allowed fields are the conversion kind, chain ID, transaction hash, matching successful receipt hash and block number, atomic USD₮ and cNGN amounts, and the decoded attribution code. Link the receipt through its public explorer address. Keep supplier-payment status disabled.
