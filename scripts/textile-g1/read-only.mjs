@@ -1,8 +1,8 @@
 import { clockDriftMs } from './lifecycle.mjs';
 import { quoteWindow } from './handoff.mjs';
 
-const rpcUrls=['https://celo-rpc.publicnode.com','https://forno.celo.org'];
-const previewUrl='https://api.textilecredit.com/v2/rfq/preview';
+export const publicNodeRpc='https://celo-rpc.publicnode.com';
+export const textilePreviewUrl='https://api.textilecredit.com/v2/rfq/preview';
 export const recordedPreview=Object.freeze({
   sellAmount:'1000000',buyAmount:'1440703952',feeAmount:'199',takerPays:'1000000',rateRay:'693967000376493726727835'
 });
@@ -92,7 +92,8 @@ async function boundedJson(response) {
   }
   try{return JSON.parse(Buffer.concat(parts).toString('utf8'));}catch{throw Error('upstream-format');}
 }
-export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now}) {
+export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now,secondaryRpc='https://forno.celo.org'}) {
+  const rpcUrls=[publicNodeRpc,secondaryRpc];
   let id=0;
   const {encodeFunctionData,decodeFunctionResult,parseAbi}=viem;
   const abi=parseAbi(['function balanceOf(address owner) view returns (uint256)',
@@ -113,9 +114,21 @@ export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now}) {
     if(!hexData(result,32))throw Error('rpc-contract-result');
     return decodeFunctionResult({abi,functionName,data:result});
   }
-  async function snapshot() {
-    const heads=await Promise.all(rpcUrls.map(url=>callRpc('eth_getBlockByNumber',['latest',false],url)));
+  async function snapshot({onHeads}={}) {
+    const measurements=await Promise.all(rpcUrls.map(async url=>{
+      const start=performance.now();
+      const head=await callRpc('eth_getBlockByNumber',['latest',false],url);
+      return {head,durationMs:Math.round(performance.now()-start)};
+    }));
+    const heads=measurements.map(({head})=>head);
     const heights=heads.map(head=>quantity(head?.number));
+    onHeads?.(heads.map((head,index)=>({
+      host:new URL(rpcUrls[index]).hostname,
+      height:String(heights[index]),
+      hash:hexData(head.hash,32)?head.hash:null,
+      timestampMs:typeof head.timestamp==='string'&&/^0x[0-9a-f]{1,10}$/i.test(head.timestamp)?Number(BigInt(head.timestamp))*1000:null,
+      durationMs:measurements[index].durationMs,
+    })));
     const low=heights[0]<heights[1]?heights[0]:heights[1];
     if(heights.some(height=>height-low>1n))throw Error('rpc-head-disagreement');
     const at='0x'+low.toString(16);
@@ -148,7 +161,7 @@ export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now}) {
   }
   async function preview() {
     const begin=now();
-    const response=await transport(previewUrl,{method:'POST',redirect:'error',headers:{'content-type':'application/json'},
+    const response=await transport(textilePreviewUrl,{method:'POST',redirect:'error',headers:{'content-type':'application/json'},
       body:JSON.stringify({chainId:Number(chain),sellToken,buyToken,sellAmount:'1000000'}),signal:AbortSignal.timeout(5000)});
     const {data}=await boundedJson(response);
     if(data?.status!=='preview')throw Error('preview-unavailable');

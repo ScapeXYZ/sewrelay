@@ -257,3 +257,16 @@ For the separate owner-only observe check, start the helper with `node .\scripts
 Start with `node .\scripts\textile-g1\helper.mjs --read-only` and open the printed loopback page. Select a wallet explicitly even if only one is listed. Rabby documents rdns io.rabby. Announced name, rdns and per-session UUID are self-reported. Confirm the intended extension yourself. If there are no EIP-6963 announcements, select window.ethereum only if you recognize it as your intended wallet. The page labels this legacy discovery, less certain.
 
 Verify the displayed account is 0xfb156464412d4FB0b87802c9cfDb5833dd7C648d on Celo mainnet 42220. If the address is not shared, Connect requests permission for this helper to see your address. It never switches or adds a chain. If Connect changes the exposed accounts, or the provider changes accounts, chain, or disconnects, select the wallet again. Reloading clears the selection. Live mode uses the same explicit selection and rechecks the selected account and chain immediately before each authorized wallet prompt.
+
+### Owner-local Alchemy RPC diagnostic
+
+Separate read-only diagnostic branch, December 4, 2026. Alchemy documents a free-account Celo mainnet endpoint and bearer-header authentication. Use a dedicated Free app for Celo Mainnet from the Alchemy dashboard. The helper uses exactly https://celo-mainnet.g.alchemy.com/v2 with the credential in the Authorization header. The other destinations are PublicNode and Textile's existing public indicative preview. The key stays in this process and is never placed in the URL, environment, browser or evidence. [Alchemy Celo](https://www.alchemy.com/rpc/celo) · [Header-based authentication](https://www.alchemy.com/docs/how-to-use-api-keys-in-http-headers)
+
+Run from an interactive owner terminal after checking out the approved diagnostic branch:
+
+```powershell
+Set-Location -LiteralPath 'C:\dev\sewrelay'
+node .\scripts\textile-g1\alchemy-read-only.mjs
+```
+
+Enter the key at the hidden prompt. Three paired snapshots start approximately ten seconds apart. Each uses the existing one-block, common-height, chain, state and clock guards. Any failure stops the run with a fixed error category and exit 1. Only three clean samples permit a fresh snapshot and one public indicative Textile preview. Save only the emitted JSON outside Git. This command does not launch the owner wallet flow or unlock execution.
