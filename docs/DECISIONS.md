@@ -266,3 +266,11 @@ The Pay stage presents readiness only. A sourcing confirmation does not
 authorize or execute a payment. Live AI, firm Textile requests, swaps and
 supplier payments remain disabled. Existing wallet, attribution and financial
 execution gates stay in force.
+
+- Textile D4 team testing. Authentication check stopped before acceptance. Evidence: docs/evidence/textile-d4-auth-8d11491e050748169fd12adaa4b92115.json. No independent pilot was secured.
+
+- Textile D4 correction (2026-12-04). The earlier preview HTTP 200 is inconclusive for authentication because preview also supports credential-free requests. The original journal is preserved. No further preview authentication attempts are authorized. The owner-present read-only replacement probe requires the original key to return HTTP 401 unauthorized before loading the replacement, which must return HTTP 404 not_found for the fixed synthetic RFQ identifier. All financial execution gates remain locked.
+
+- Textile D4 team testing. Authentication check stopped before acceptance. Evidence: docs/evidence/textile-d4-status-auth-42866644bf4c4bf3a7418ffc9f233f33.json. No independent pilot was secured.
+
+- Textile D5 keyless fallback (2026-12-04). Partner-key work and credential probes are paused. The owner reported dashboard revocation. The preview HTTP 200 was inconclusive, and the corrected status probe returned 404 not_found for the original credential and stopped before loading or testing the replacement. The original key's HTTP 401 remains unverified. This does not establish whether the original credential is active. The incident review still has 66 unreadable artifacts. Preserve the D4 scripts and evidence. Claude's keyless path uses an owner-wallet ProofOfFunds challenge and the per-RFQ claim token. G1 remains open and G2–G6 remain separately locked. Retain the assigned ERC-8021 tag and existing ERC-8004 identity. This is team testing. No independent pilot was secured.
