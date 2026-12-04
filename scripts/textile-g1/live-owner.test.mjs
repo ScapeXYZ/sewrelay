@@ -237,7 +237,9 @@ async function harness(t,variant='baseline'){
     const fields={...auth(proof,'G3'),digest:proof.proof.digest};
     assert.equal((await app.request('permit',fields)).status,409);
     await operator.grant({gate:'G3',runId:proof.runId,revision:proof.revision,digest:proof.proof.digest});
-    assert.equal((await app.request('permit',fields)).status,200);
+    const permitted=await app.request('permit',fields);
+    assert.equal(permitted.status,200);
+    fields.revision=permitted.body.revision;
     const signed=await signDisplayedProof(walletStub,proof.proof.wire);
     assert.equal(viem.hashTypedData(JSON.parse(calls.findLast(x=>x.method==='eth_signTypedData_v4').params[1])),proof.proof.digest);
     return app.request('request',{...fields,nonce:proof.proof.nonce,signature:signed});
@@ -553,4 +555,95 @@ test('G2 reconciles the recorded Celo receipt shape only with matching zero oper
   assert.equal(body.summary.status,'approval-confirmed');
   assert.equal(body.summary.fee.actualFeeWei,'10790653953000000');
   assert.equal(h.calls.filter(x=>x.method==='eth_sendTransaction').length,1);
+});
+
+test('G3 unsigned previews do not advance the durable signing revision',async t=>{
+  const h=await harness(t);
+  const app=await h.open();
+  await h.approve(app);
+  const {body:state}=await app.request('status');
+  const fields=h.auth(state,'G3');
+  const {body:proof}=await app.request('prepare',fields);
+  assert.equal(proof.revision,state.revision);
+  assert.equal((await app.request('prepare',fields)).body.revision,state.revision);
+  assert.equal(h.quoteRequests.length,0);
+});
+
+test('G3 expired previews and refused authorizations spend no signature slot',async t=>{
+  const h=await harness(t);
+  const app=await h.open();
+  await h.approve(app);
+  const {body:state}=await app.request('status');
+  const fields=h.auth(state,'G3');
+  const {body:first}=await app.request('prepare',fields);
+  const {body:fresh}=await app.request('prepare',fields);
+  await h.operator.grant(first.authorization);
+  const request={...fields,digest:fresh.proof.digest};
+  assert.equal((await app.request('permit',request)).body.error,'terminal-authorization-required');
+  await h.operator.grant(fresh.authorization);
+  h.advance(41000);
+  assert.equal((await app.request('permit',request)).body.error,'proof-stale');
+  assert.equal((await app.request('status')).body.revision,state.revision);
+  assert.equal(h.quoteRequests.length,0);
+});
+
+test('G3 counts wallet rejection and stale signatures durably without sending a quote',async t=>{
+  const h=await harness(t);
+  let app=await h.open();
+  await h.approve(app);
+  for(let i=0;i<3;i++){
+    const {body:state}=await app.request('status');
+    const {body:proof}=await app.request('prepare',h.auth(state,'G3'));
+    await h.operator.grant(proof.authorization);
+    const fields={...h.auth(proof,'G3'),digest:proof.proof.digest};
+    const {body:permitted,status}=await app.request('permit',fields);
+    assert.equal(status,200);
+    assert.equal(permitted.revision,state.revision+1);
+    assert.equal((await app.request('permit',{...fields,revision:permitted.revision})).status,409);
+    if(i===0){
+      const rejectingWallet={request:args=>args.method==='eth_signTypedData_v4'?
+        Promise.reject(Object.assign(Error('rejected'),{code:4001})):h.walletStub.request(args)};
+      await assert.rejects(signDisplayedProof(rejectingWallet,proof.proof.wire),{code:4001});
+      app=await h.open();
+      assert.equal((await app.request('status')).body.revision,permitted.revision);
+    }else{
+      const signature=await signDisplayedProof(h.walletStub,proof.proof.wire);
+      h.advance(41000);
+      const result=await app.request('request',{...fields,revision:permitted.revision,signature,nonce:proof.proof.nonce});
+      assert.equal(result.body.error,'proof-stale');
+    }
+  }
+  const {body:state}=await app.request('status');
+  assert.equal((await app.request('prepare',h.auth(state,'G3'))).body.error,'proof-attempt-limit');
+  assert.equal(h.quoteRequests.length,0);
+});
+
+test('G3 legacy recovery requires its own terminal grant, survives restart and permits one firm request',async t=>{
+  const h=await harness(t);
+  let app=await h.open();
+  await h.approve(app);
+  const {body:initial}=await app.request('status');
+  const dir=join(h.root,'keyless-live');
+  for(let revision=initial.revision+1;revision<=initial.revision+3;revision++){
+    const file=join(dir,String(revision).padStart(6,'0')+'.json');
+    writeFileSync(file,JSON.stringify({type:'proof-prompt',revision}),{flag:'wx'});
+  }
+  app=await h.open();
+  const {body:state}=await app.request('status');
+  assert.equal((await app.request('prepare',h.auth(state,'G3'))).body.error,'proof-attempt-limit');
+  const fields=h.auth(state,'G3-RECOVERY');
+  const {body:review}=await app.request('recoveryPreview',fields);
+  const recovery={...fields,digest:review.authorization.digest};
+  await h.operator.grant({...review.authorization,gate:'G3'});
+  assert.equal((await app.request('recoverProof',recovery)).body.error,'terminal-authorization-required');
+  await h.operator.grant(review.authorization);
+  assert.equal((await app.request('recoverProof',recovery)).body.summary.status,'one-proof-recovery-authorized');
+  app=await h.open();
+  const {body:restarted}=await app.request('status');
+  assert.equal((await app.request('recoveryPreview',h.auth(restarted,'G3-RECOVERY'))).body.error,'proof-recovery-ineligible');
+  h.setQuoteError({http:401,body:{error:{code:'unauthorized',details:{reason:'proof_of_control_stale'}}}});
+  assert.equal((await h.prove(app)).body.summary.status,'fresh-proof-required');
+  const {body:final}=await app.request('status');
+  assert.equal((await app.request('prepare',h.auth(final,'G3'))).body.error,'firm-request-limit');
+  assert.equal(h.quoteRequests.length,1);
 });

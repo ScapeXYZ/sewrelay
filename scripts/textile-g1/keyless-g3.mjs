@@ -51,10 +51,22 @@ export function offlineKeylessG3({root,chainObservation,recoverSigner,transport,
   function g3Eligible() {
     const state=journal.state;
     check(!state.g4Completion,'g4-terminal');
-    check(state.firmRequests<3,'firm-request-limit');
+    check(state.firmRequests<(state.proofRecovery?1:3),'firm-request-limit');
     check(state.approvalHash&&state.done.includes('G2'),'approval-required');
     check(!state.pending&&!state.done.includes('G3')&&!state.failed&&!state.paymentSkipped,'gate-order');
     return state;
+  }
+  function signingSlot(state) {
+    check(state.proofPrompts+state.signatureAttempts<(state.proofRecovery?4:3),'proof-attempt-limit');
+  }
+  function recoveryBinding(input) {
+    authorized('G3-RECOVERY',input);
+    const state=g3Eligible();
+    check(liveOwner&&state.proofPrompts===3&&state.signatureAttempts===0&&state.firmRequests===0&&!state.proofRecovery,
+      'proof-recovery-ineligible');
+    const digest=transactionDigest({purpose:'One additional signature opportunity and one firm RFQ',
+      runId:state.runId,revision:state.revision,approvalHash:state.approvalHash,wallet:route.taker,chainId:route.chainId});
+    return terminal('G3-RECOVERY',digest);
   }
   const caps={G2:50000000000000000n,G4:250000000000000000n};
   const wireTx=tx=>({from:tx.from,to:tx.to,data:tx.data,value:tx.value,nonce:'0x'+tx.nonce.toString(16),chainId:'0xa4ec'});
@@ -157,15 +169,31 @@ export function offlineKeylessG3({root,chainObservation,recoverSigner,transport,
         return {status:'approval-intent-recorded',transaction};
       });
     },
+    previewProofRecovery(input){
+      return exclusive(()=>recoveryBinding(input));
+    },
+    grantProofRecovery(input){
+      return exclusive(()=>{
+        const authorization=recoveryBinding(input);
+        check(input.digest===authorization.digest,'proof-display-mismatch');
+        consume('G3-RECOVERY',authorization.digest);
+        journal.recordProofRecovery(authorization.digest);
+        challenge=null;
+        return {status:'one-proof-recovery-authorized'};
+      });
+    },
     permitProof(input){
       return exclusive(async()=>{
         authorized('G3',input);
         check(liveOwner&&challenge&&challenge.revision===journal.state.revision&&!challenge.permitted&&
           digestProof(challenge.typed)===input.digest,'proof-display-mismatch');
         const state=g3Eligible();
+        signingSlot(state);
         const {clock}=await observe(state.approvalHash,state.approvalNonce);
         check(ownerProofFresh(challenge.typed.message,clock),'proof-stale');
         consume('G3',input.digest);
+        journal.recordSignatureAttempt(input.digest);
+        challenge.revision=journal.state.revision;
         challenge.permitted=true;
         return {status:'proof-permitted'};
       });
@@ -197,8 +225,9 @@ export function offlineKeylessG3({root,chainObservation,recoverSigner,transport,
         const state=g3Eligible();
         const {clock}=await observe(state.approvalHash,state.approvalNonce);
         check(state.retryAt===null||clock.machine>=state.retryAt,'retry-deadline');
+        if(liveOwner)signingSlot(state);
         const typed=proofs(clock.machine);
-        journal.recordProofPrompt();
+        if(!liveOwner)journal.recordProofPrompt();
         challenge={typed,runId:state.runId,revision:journal.state.revision};
         return structuredClone(typed);
       });

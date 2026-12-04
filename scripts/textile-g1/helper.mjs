@@ -348,6 +348,8 @@ const ownerPage=`<form id="owner-gates"><h2>Keyless owner controls</h2>
 <input name="owner-revision" type="hidden" value="0">
 <button type="button" data-owner-action="status">Read status</button>
 <button type="button" data-owner-action="prepare">Review proof</button>
+<button type="button" data-owner-action="recoveryPreview">Review one-time G3 recovery</button>
+<button type="button" data-owner-action="recoverProof">Record authorized G3 recovery</button>
 <time id="proof-time"></time><pre id="terminal-command"></pre><pre id="displayed-transaction"></pre><pre id="typed-proof"></pre>
 <button type="button" data-owner-action="sign">Sign the displayed proof</button>
 <button type="button" data-owner-action="expire">Check expired quote</button>
@@ -467,7 +469,10 @@ const discovery=bindWalletDiscovery(document,window);
 if(document.querySelector('#owner-gates'))bindOwnerPage(document,discovery.wallet,async(action,input)=>{
   const response=await fetch('/owner-action',{method:'POST',headers:{'content-type':'application/json','x-sewrelay-session':session},
     body:JSON.stringify({action,...input})});
-  if(!response.ok)throw Error('owner-action-stopped');
+  if(!response.ok){
+    const result=await response.json().catch(()=>null);
+    throw Error(result?.error??'owner-action-stopped');
+  }
   return response.json();
 },{live});
 `);
@@ -494,7 +499,7 @@ if(document.querySelector('#owner-gates'))bindOwnerPage(document,discovery.walle
         const keys={status:'action',prepare:'action,confirmation,revision',request:'action,confirmation,digest,nonce,revision,signature',
           swap:live?'action,confirmation,digest,prompt,revision':'action,confirmation,prompt,revision',swapHash:'action,confirmation,hash,revision',
           ...(live?{approvalPreview:'action,confirmation,revision',approve:'action,confirmation,digest,ownerFeeReview,revision',
-            approvalHash:'action,confirmation,hash,revision',expire:'action,confirmation,revision',swapPreview:'action,confirmation,revision',permit:'action,confirmation,digest,revision'}:{})};
+            approvalHash:'action,confirmation,hash,revision',expire:'action,confirmation,revision',swapPreview:'action,confirmation,revision',permit:'action,confirmation,digest,revision',recoveryPreview:'action,confirmation,revision',recoverProof:'action,confirmation,digest,revision'}:{})};
         const {action,...fields}=input??{};
         if(!Object.hasOwn(keys,action)||Object.keys(input).sort().join(',')!==keys[action])
           return json(400,{error:'invalid-request'});
@@ -506,6 +511,11 @@ if(document.querySelector('#owner-gates'))bindOwnerPage(document,discovery.walle
           }
           if(action==='approve')({transaction,...summary}=await ownerFlow.approve(fields));
           if(action==='approvalHash')summary=await ownerFlow.recordApprovalHash(fields);
+          if(action==='recoveryPreview'){
+            authorization=await ownerFlow.previewProofRecovery(fields);
+            summary={status:'recovery-review',limit:'One additional signature opportunity and at most one firm RFQ'};
+          }
+          if(action==='recoverProof')summary=await ownerFlow.grantProofRecovery(fields);
           if(action==='permit')summary=await ownerFlow.permitProof(fields);
           if(action==='expire')summary={status:'retry-wait',retryAt:await ownerFlow.scheduleExpiry(fields)};
           if(action==='status')summary=await ownerFlow.status();
@@ -525,7 +535,12 @@ if(document.querySelector('#owner-gates'))bindOwnerPage(document,discovery.walle
           if(action==='swapHash')summary=await ownerFlow.recordSwapHash(fields);
           return json(200,{runId:ownerFlow.state.runId,revision:ownerFlow.state.revision,
             summary:{runId:ownerFlow.state.runId,...summary},...(proof?{proof}:{}),...(transaction?{transaction}:{}),...(authorization?{authorization}:{})});
-        }catch{return json(409,{error:'owner-action-stopped'});}
+        }catch(error){
+          const allowed=['proof-stale','proof-attempt-limit','firm-request-limit','proof-recovery-ineligible',
+            'terminal-authorization-required','activation-denied','proof-display-mismatch','proof-not-authorized',
+            'proof-signer-invalid','proof-signature-invalid','approval-observation-unavailable','approval-observation-invalid'];
+          return json(409,{error:live&&allowed.includes(error?.message)?error.message:'owner-action-stopped'});
+        }
       }
       if(req.url==='/handoff'){
         if(!input||Object.keys(input).sort().join(',')!=='confirmation,gate,revision'||

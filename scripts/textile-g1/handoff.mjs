@@ -57,7 +57,7 @@ function allowed(s,gate) {
   if(s.pending||s.done.includes(gate))return false;
   switch(gate){
     case 'G2': return s.done.length===0;
-    case 'G3': return s.done.includes('G2')&&!s.failed&&!s.paymentSkipped&&s.firmRequests<3;
+    case 'G3': return s.done.includes('G2')&&!s.failed&&!s.paymentSkipped&&s.firmRequests<(s.proofRecovery?1:3);
     case 'G4': return s.done.includes('G3')&&!s.failed&&!s.paymentSkipped;
     case 'G5': return s.done.includes('G4')&&!s.failed&&!s.paymentSkipped;
     case 'G6': return s.allowance!=='0'&&(s.failed||s.paymentSkipped||s.done.includes('G5'));
@@ -72,6 +72,14 @@ function reduce(s,e) {
     case 'proof-prompt':
       fail(exact(e,['revision','type'])&&allowed(s,'G3')&&s.proofPrompts<3,'proof-prompt-limit');
       return {...next,proofPrompts:s.proofPrompts+1};
+    case 'proof-recovery':
+      fail(exact(e,['revision','type','digest'])&&hash(e.digest)&&allowed(s,'G3')&&
+        s.proofPrompts===3&&s.signatureAttempts===0&&s.firmRequests===0&&!s.proofRecovery,'proof-recovery-ineligible');
+      return {...next,proofRecovery:true};
+    case 'signature-attempt':
+      fail(exact(e,['revision','type','digest'])&&hash(e.digest)&&allowed(s,'G3')&&
+        s.proofPrompts+s.signatureAttempts<(s.proofRecovery?4:3),'proof-attempt-limit');
+      return {...next,signatureAttempts:s.signatureAttempts+1};
     case 'intent':
       fail(exact(e,['revision','type','gate',...(Object.hasOwn(e,'dispatchedAt')?['dispatchedAt']:[]),...(Object.hasOwn(e,'binding')?['binding']:[])])&&allowed(s,e.gate),'gate-order');
       if(Object.hasOwn(e,'binding')) {
@@ -157,7 +165,7 @@ export function openHandoff(root,{offline=false,liveOwner=false}={}) {
   const id=read('run.json');
   fail(exact(id,['runId'])&&uuid(id.runId),'journal-identity');
   let state={runId:id.runId,revision:0,pending:null,txHash:null,done:[],allowance:'0',failed:false,paymentSkipped:false,
-    firmRequests:0,proofPrompts:0,feeObservation:{},intentBinding:null,unknownUntil:null,retryAt:null,proofRetryUsed:false};
+    firmRequests:0,proofPrompts:0,signatureAttempts:0,proofRecovery:false,feeObservation:{},intentBinding:null,unknownUntil:null,retryAt:null,proofRetryUsed:false};
   function refresh(){
     const files=readdirSync(dir).filter(name=>name!=='run.json'&&!/^\.g4-staged-[a-f0-9-]{36}$/.test(name)).sort();
     fail(files.length>=state.revision,'journal-file');
@@ -187,6 +195,8 @@ export function openHandoff(root,{offline=false,liveOwner=false}={}) {
       phase:state.g4Completion?'g4-completed':state.txHash?'recorded-hash-read-only':state.pending?
         (resumedPending?'unknown-outcome-hold':'review-held'):'review-ready'};},
     recordProofPrompt(){fail(offline,'activation-denied');append({type:'proof-prompt'});},
+    recordSignatureAttempt(digest){fail(liveOwner,'activation-denied');append({type:'signature-attempt',digest});},
+    recordProofRecovery(digest){fail(liveOwner,'activation-denied');append({type:'proof-recovery',digest});},
     activate(gate,confirmation,revision,review) {
       fail(gates.has(gate)&&revision===state.revision&&confirmation==='REVIEW '+gate+' '+state.runId&&
         allowed(state,gate),'activation-denied');

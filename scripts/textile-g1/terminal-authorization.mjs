@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline/promises';
 const runPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const digestPattern=/^0x[0-9a-f]{64}$/;
 function binding({gate,runId,revision,digest}) {
-  if(!['G2','G3','G4'].includes(gate)||!runPattern.test(runId)||!digestPattern.test(digest)||
+  if(!['G2','G3','G4','G3-RECOVERY'].includes(gate)||!runPattern.test(runId)||!digestPattern.test(digest)||
     !Number.isSafeInteger(revision)||revision<0)throw Error('terminal-binding-invalid');
   return [gate,runId,String(revision),digest].join(' ');
 }
