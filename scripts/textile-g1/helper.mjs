@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { approvedTransport, terminalInterlock } from './terminal-authorization.mjs';
+import { alchemyRpc, alchemyTransport } from './alchemy-rpc.mjs';
 import { claimVault } from './claim-vault.mjs';
 import { recordedPreview, validatePreview, readOnlyAdapters } from './read-only.mjs';
 import { clocksSafe, reviewPromptFee } from './lifecycle.mjs';
@@ -395,9 +396,10 @@ function openJournal(root) {
 }
 const liveActions=new Set(['proof','firm','approve','broadcast','payment','cleanup','sign']);
 const liveStartup=Symbol('live-owner-cli');
-export async function startLiveOwner(args,{terminal,transport,vault,recoverSigner,now}={}) {
+export async function startLiveOwner(args,{alchemyKey,terminal,terminalStreams,transport,vault,recoverSigner,now}={}) {
   check(Array.isArray(args)&&args.length===2&&args[0]==='--live-owner'&&isAbsolute(args[1]),'live-cli-flag-required');
-  const ownerTerminal=terminal??terminalInterlock();
+  const rpcSend=alchemyTransport(alchemyKey,transport);
+  const ownerTerminal=terminal??terminalInterlock(terminalStreams);
   const root=realpathSync(args[1]);
   const checkout=realpathSync(new URL('../..',import.meta.url));
   const relation=relative(checkout,root);
@@ -405,7 +407,9 @@ export async function startLiveOwner(args,{terminal,transport,vault,recoverSigne
   const slot=createHash('sha256').update(root.toLowerCase()).digest('hex').slice(0,32);
   const privateVault=vault??claimVault(join(tmpdir(),'sewrelay-g1-vault-'+slot),{initialize:true});
   const send=approvedTransport(transport);
-  const readers=createReadOnlyAdapters({transport:send,...(now?{now}:{})});
+  const readers=createReadOnlyAdapters({secondaryRpc:alchemyRpc,
+    transport:(url,options)=>new URL(url).origin==='https://api.textilecredit.com'?send(url,options):rpcSend(url,options),
+    ...(now?{now}:{})});
   const flow=createOfflineKeylessG3({root,vault:privateVault,statusAdapter:readers,fetchResponse:send,exposeSwap:true,
     authorizeTerminal:binding=>ownerTerminal.consume(binding),readSnapshot:readers.snapshot,
     readRecorded:readers.crossRecordedTransaction,verifySwapReceipt:readers.verifyRecordedSwap,simulateSwap:readers.simulateSwap,
@@ -568,9 +572,7 @@ if(document.querySelector('#owner-gates'))bindOwnerPage(document,discovery.walle
 if(process.argv[1]&&pathToFileURL(realpathSync(process.argv[1])).href===import.meta.url){
   const args=process.argv.slice(2);
   if(args[0]==='--live-owner'){
-    const server=await startLiveOwner(args);
-    process.stdout.write('Live owner: '+server.url+'\nPrivate state: '+server.root+'\n');
-    try{await server.terminal.run();}finally{await server.close();}
+    throw Error('Use the Windows secure Alchemy launcher for live-owner mode.');
   }else{
   const handoffReview=args[0]==='--handoff-review'&&args.length<=2;
   const mode=handoffReview||args.length===1&&args[0]==='--read-only'?'live-read-only':'synthetic-fixture';

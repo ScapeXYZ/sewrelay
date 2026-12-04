@@ -47,11 +47,11 @@ export function terminalInterlock({input=process.stdin,output=process.stdout,now
   });
 }
 
-const approvedOrigins=new Set(['https://api.textilecredit.com','https://celo-rpc.publicnode.com','https://forno.celo.org']);
+const approvedOrigin='https://api.textilecredit.com';
 export function approvedTransport(transport=fetch) {
   return async (input,options)=>{
     const url=new URL(input);
-    if(!approvedOrigins.has(url.origin)||url.username||url.password||url.hash||options?.redirect!=='error')
+    if(url.origin!==approvedOrigin||url.username||url.password||url.hash||options?.redirect!=='error')
       throw Error('outbound-target-refused');
     const response=await transport(url.href,{...options,redirect:'error'});
     if(response.redirected||response.status>=300&&response.status<=399||

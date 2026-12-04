@@ -1,13 +1,11 @@
-import { realpathSync } from 'node:fs';
+import { closeSync, openSync, realpathSync } from 'node:fs';
+import { ReadStream } from 'node:tty';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { createReadOnlyAdapters } from './helper.mjs';
+import { createReadOnlyAdapters, startLiveOwner } from './helper.mjs';
 import { clocksSafe } from './lifecycle.mjs';
-import { publicNodeRpc, textilePreviewUrl } from './read-only.mjs';
+import { alchemyRpc, alchemyTransport } from './alchemy-rpc.mjs';
 
-const alchemyRpc='https://celo-mainnet.g.alchemy.com/v2';
-const allowedTargets=new Set([publicNodeRpc,alchemyRpc,textilePreviewUrl]);
-const rpcReadMethods=new Set(['eth_getBlockByNumber','eth_chainId','eth_getTransactionCount','eth_getBalance','eth_getCode','eth_call']);
 const safeErrors=new Set([
   'alchemy-credential-required','interactive-terminal-required','credential-prompt-cancelled',
   'rpc-destination-refused','alchemy-auth-rejected','rpc-redirect-refused','rpc-rate-limited',
@@ -18,31 +16,6 @@ const safeErrors=new Set([
 
 function category(error) {
   return safeErrors.has(error?.message)?error.message:'diagnostic-held';
-}
-
-export function alchemyTransport(key,send=fetch) {
-  if(typeof key!=='string'||!/^[A-Za-z0-9_-]{1,256}$/.test(key)) throw Error('alchemy-credential-required');
-  return async (url,options) => {
-    if(!allowedTargets.has(url)||options?.method!=='POST'||options.redirect!=='error')
-      throw Error('rpc-destination-refused');
-    let headers;
-    try{headers=new Headers(options.headers);}catch{throw Error('rpc-destination-refused');}
-    if([...headers.keys()].some(name=>name!=='content-type')) throw Error('rpc-destination-refused');
-    if(url!==textilePreviewUrl){
-      let method;
-      try{method=JSON.parse(options.body).method;}catch{throw Error('rpc-destination-refused');}
-      if(!rpcReadMethods.has(method)) throw Error('rpc-destination-refused');
-    }
-    if(url===alchemyRpc) headers.set('Authorization','Bearer '+key);
-    let response;
-    try{response=await send(url,{...options,headers});}
-    catch(error){throw Error(error?.name==='TimeoutError'||options.signal?.aborted?'rpc-timeout':'rpc-transport-failed');}
-    if(response.redirected||(response.status>=300&&response.status<400)||
-      (response.url&&response.url!==new URL(url).href)) throw Error('rpc-redirect-refused');
-    if(url===alchemyRpc&&(response.status===401||response.status===403)) throw Error('alchemy-auth-rejected');
-    if(response.status===429) throw Error('rpc-rate-limited');
-    return response;
-  };
 }
 
 export function createAlchemyReaders(key,{transport,now}={}) {
@@ -103,13 +76,38 @@ export async function readPipedCredential(input=process.stdin) {
   }
 }
 
+export function openOwnerConsole() {
+  if(process.platform!=='win32'||process.stdout.isTTY!==true) throw Error('interactive-terminal-required');
+  let fd;
+  try {
+    fd=openSync('\\\\.\\CONIN$','r+');
+    return new ReadStream(fd);
+  }catch{
+    if(fd!==undefined) closeSync(fd);
+    throw Error('interactive-terminal-required');
+  }
+}
+
 if(process.argv[1]&&pathToFileURL(realpathSync(process.argv[1])).href===import.meta.url){
   try{
-    if(process.argv.length!==3||process.argv[2]!=='--credential-stdin') throw Error('interactive-terminal-required');
-    const key=await readPipedCredential();
-    const readers=createAlchemyReaders(key);
-    const pass=await runAlchemyDiagnostic(readers,{report:event=>console.log(diagnosticLine(event,key))});
-    if(!pass) process.exitCode=1;
+    const [credentialFlag,mode,stateDirectory,...extra]=process.argv.slice(2);
+    const live=mode==='--live-owner'&&!!stateDirectory&&extra.length===0;
+    if(credentialFlag!=='--credential-stdin'||(!live&&mode!==undefined)) throw Error('interactive-terminal-required');
+    const input=live?openOwnerConsole():null;
+    try{
+      const key=await readPipedCredential();
+      if(input){
+        const server=await startLiveOwner([mode,stateDirectory],{alchemyKey:key,terminalStreams:{input,output:process.stdout}});
+        try{
+          console.log(diagnosticLine({kind:'live-owner',url:server.url},key));
+          await server.terminal.run();
+        } finally {await server.close();}
+      }else{
+        const readers=createAlchemyReaders(key);
+        const pass=await runAlchemyDiagnostic(readers,{report:event=>console.log(diagnosticLine(event,key))});
+        if(!pass) process.exitCode=1;
+      }
+    } finally { input?.destroy(); }
   }catch(error){
     console.error(JSON.stringify({kind:'startup',result:'held',error:category(error)}));
     process.exitCode=1;

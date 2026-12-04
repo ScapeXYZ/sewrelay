@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
-import { alchemyTransport, createAlchemyReaders, diagnosticLine, readPipedCredential, runAlchemyDiagnostic } from './alchemy-read-only.mjs';
+import { createAlchemyReaders, diagnosticLine, readPipedCredential, runAlchemyDiagnostic } from './alchemy-read-only.mjs';
+import { alchemyTransport } from './alchemy-rpc.mjs';
 
 const alchemy='https://celo-mainnet.g.alchemy.com/v2';
 const publicNode='https://celo-rpc.publicnode.com';
@@ -35,10 +36,16 @@ test('missing key and redirected or piped input never start the diagnostic',()=>
     assert.throws(()=>alchemyTransport(value,()=>assert.fail('dispatched without a key')),/alchemy-credential-required/);
   }
   const file=fileURLToPath(new URL('./alchemy-read-only.mjs',import.meta.url));
-  const child=spawnSync(process.execPath,[file],{input:key,encoding:'utf8',timeout:5000});
+  const child=spawnSync(process.execPath,[file],{input:key,encoding:'utf8',timeout:20000});
   assert.equal(child.status,1);
   assert.match(child.stderr,/interactive-terminal-required/);
   assert.doesNotMatch(child.stdout+child.stderr,/synthetic-value-for-tests/);
+  const live=spawnSync(process.execPath,[file,'--credential-stdin','--live-owner','unused'],{
+    input:key,encoding:'utf8',timeout:20000,
+  });
+  assert.equal(live.status,1);
+  assert.match(live.stderr,/interactive-terminal-required/);
+  assert.doesNotMatch(live.stdout+live.stderr,/synthetic-value-for-tests/);
 });
 
 test('private stdin keeps pasted bytes exact and rejects invalid or oversized input',async()=>{

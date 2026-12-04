@@ -1,6 +1,10 @@
+param(
+    [switch]$LiveOwner,
+    [string]$StateDirectory
+)
 $ErrorActionPreference = 'Stop'
 
-function Invoke-AlchemyReadOnly([Security.SecureString]$Credential) {
+function Invoke-AlchemyReadOnly([Security.SecureString]$Credential, [string]$LiveStateDirectory) {
     $process = $null
     $bytes = $null
     $pointer = [IntPtr]::Zero
@@ -21,9 +25,14 @@ function Invoke-AlchemyReadOnly([Security.SecureString]$Credential) {
         $info = [Diagnostics.ProcessStartInfo]::new()
         $info.FileName = (Get-Command node.exe -CommandType Application -ErrorAction Stop).Source
         $info.Arguments = '"' + (Join-Path $PSScriptRoot 'alchemy-read-only.mjs') + '" --credential-stdin'
+        if ($LiveStateDirectory) {
+            $directory = Get-Item -LiteralPath $LiveStateDirectory
+            if (!$directory.PSIsContainer) { throw 'private-state-directory-required' }
+            $info.Arguments += ' --live-owner "' + $directory.FullName.TrimEnd('\') + '"'
+        }
         $info.UseShellExecute = $false
         $info.RedirectStandardInput = $true
-        $info.RedirectStandardOutput = $true
+        $info.RedirectStandardOutput = !$LiveStateDirectory
         $process = [Diagnostics.Process]::Start($info)
         $pipe = $process.StandardInput.BaseStream
         try {
@@ -33,7 +42,9 @@ function Invoke-AlchemyReadOnly([Security.SecureString]$Credential) {
             [Array]::Clear($bytes, 0, $bytes.Length)
             $pipe.Dispose()
         }
-        while ($null -ne ($line = $process.StandardOutput.ReadLine())) { Write-Output $line }
+        if ($info.RedirectStandardOutput) {
+            while ($null -ne ($line = $process.StandardOutput.ReadLine())) { Write-Output $line }
+        }
         $process.WaitForExit()
         if ($process.ExitCode -ne 0) { throw 'Alchemy diagnostic held.' }
     } finally {
@@ -46,8 +57,9 @@ function Invoke-AlchemyReadOnly([Security.SecureString]$Credential) {
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
-    if ([Console]::IsInputRedirected) { throw 'interactive-terminal-required' }
+    if (([bool]$LiveOwner) -ne ([bool]$StateDirectory)) { throw 'live-cli-flag-required' }
+    if ([Console]::IsInputRedirected -or ($LiveOwner -and [Console]::IsOutputRedirected)) { throw 'interactive-terminal-required' }
     $credential = Read-Host 'Paste the Alchemy Celo API key (hidden)' -AsSecureString
-    try { Invoke-AlchemyReadOnly -Credential $credential }
+    try { Invoke-AlchemyReadOnly -Credential $credential -LiveStateDirectory $StateDirectory }
     finally { if ($null -ne $credential) { $credential.Dispose() } }
 }

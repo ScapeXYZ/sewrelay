@@ -57,7 +57,7 @@ test('outbound allowlist refuses alternate origins and redirects before further 
   let dispatched=0;
   const send=approvedTransport(async()=>{dispatched++;return Response.redirect('https://example.invalid');});
   for(const url of ['https://api.textilecredit.com.example.invalid/v2/rfq/request','http://api.textilecredit.com/v2/rfq/request',
-    'https://user@api.textilecredit.com/v2/rfq/request','https://forno.celo.org:8443/'])
+    'https://user@api.textilecredit.com/v2/rfq/request','https://forno.celo.org/','https://celo-mainnet.g.alchemy.com/v2'])
     await assert.rejects(send(url,{redirect:'error'}),/outbound-target-refused/);
   await assert.rejects(send('https://api.textilecredit.com/v2/rfq/request',{redirect:'follow'}),/outbound-target-refused/);
   assert.equal(dispatched,0);
@@ -93,6 +93,10 @@ async function harness(t,variant='baseline'){
       const payload=Buffer.concat(buffers).toString();
       const source=req.headers['x-fixture-host'];
       hosts.add(source);
+      if(source==='celo-mainnet.g.alchemy.com') {
+        assert.equal(req.url,'/v2');
+        assert.equal(req.headers.authorization,'Bearer synthetic-alchemy-test');
+      } else assert.equal(req.headers.authorization,undefined);
       res.setHeader('content-type','application/json');
       res.setHeader('date',new Date(when).toUTCString());
       if(source==='api.textilecredit.com'){
@@ -158,11 +162,11 @@ async function harness(t,variant='baseline'){
   });
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
   t.after(()=>{server.closeAllConnections();server.close();});
-  const adapters={terminal:operator.terminal,now:()=>when,recoverSigner:async()=>wallet,
+  const adapters={alchemyKey:"synthetic-alchemy-test",terminal:operator.terminal,now:()=>when,recoverSigner:async()=>wallet,
     transport:async(url,options)=>{
       const target=new URL(url);
       const raw=await fetch('http://127.0.0.1:'+server.address().port+target.pathname,{
-        ...options,headers:{...options.headers,'x-fixture-host':target.host},signal:AbortSignal.timeout(2500)});
+        ...options,headers:{...Object.fromEntries(new Headers(options.headers)),'x-fixture-host':target.host},signal:AbortSignal.timeout(2500)});
       return new Response(raw.body,{status:raw.status,headers:raw.headers});
     },
     vault:{putForRun(run,attempt,id,claim){claims.set(run+':'+attempt,{id,claim});if(interruptClaim)throw Error('fixture crash after claim');},
@@ -270,11 +274,14 @@ test('live-owner mode runs G2 through G4 with separate terminal challenges and r
   assert.doesNotMatch(JSON.stringify(after.body),/rfqc_|rfq_fixture/);
   assert.equal(h.calls.filter(x=>x.method==='eth_sendTransaction').length,2);
   assert.equal(h.quoteRequests.length,1);
-  assert.deepEqual([...h.hosts].sort(),['api.textilecredit.com','celo-rpc.publicnode.com','forno.celo.org']);
+  assert.deepEqual([...h.hosts].sort(),['api.textilecredit.com','celo-mainnet.g.alchemy.com','celo-rpc.publicnode.com']);
 });
 
 test('live-owner requires the CLI flag regardless of configuration-like inputs',async t=>{
   await assert.rejects(startLiveOwner(['--resume',tmpdir()],{terminal:{}}),/live-cli-flag-required/);
+  await assert.rejects(startLiveOwner(['--live-owner',tmpdir()],{
+    transport:()=>assert.fail('network dispatched without an Alchemy credential'),
+  }),/alchemy-credential-required/);
   await assert.rejects(start({mode:'live-owner',ownerDryRun:true,ownerFlow:{}}),/mode-conflict/);
   const app=await start({liveOwner:true});t.after(()=>app.close());
   const headers={origin:new URL(app.url).origin,'x-sewrelay-session':app.token,'content-type':'application/json'};

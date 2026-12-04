@@ -233,7 +233,7 @@ Only the owner launches live-owner mode from their own terminal. Codex and ChatG
 Set-Location -LiteralPath 'C:\dev\sewrelay'
 $state = Join-Path $env:LOCALAPPDATA 'SewRelay\textile-live-owner'
 New-Item -ItemType Directory -Path $state -Force | Out-Null
-node .\scripts\textile-g1\helper.mjs --live-owner $state
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\textile-g1\invoke-alchemy-read-only.ps1 -LiveOwner -StateDirectory $state
 ```
 
 Use the same state directory on restart. Open the printed loopback URL. Read status to obtain the current run ID, then type REVIEW G2, G3 or G4 followed by that run ID in the page. Review the exact transaction or typed proof. Type its displayed AUTHORIZE command in the terminal, then type the fresh CONFIRM challenge. Authorization expires after 120 seconds and is consumed once. For G3, aim to dispatch within 30 seconds of the displayed issuedAt and stop after 40 seconds. Approve only the actual Rabby prompt, for the expected account on Celo mainnet. Compare its final fee with the applicable ceiling and reject any discrepancy before signing.
@@ -270,3 +270,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\textile-g1\inv
 ```
 
 Paste only the API key into the native PowerShell hidden prompt and press Enter. The launcher sends the exact key to Node over its private stdin pipe. Three paired snapshots start approximately ten seconds apart. Each uses the existing one-block, common-height, chain, state and clock guards. Any failure stops the run with a fixed error category and exit 1. Only three clean samples permit a fresh snapshot and one public indicative Textile preview. Save only the emitted JSON outside Git. This command does not launch the owner wallet flow or unlock execution.
+
+### Step 3B owner-local RPC transport
+
+[The accepted read-only observations](../textile-alchemy-rpc-acceptance.md) compared PublicNode with Alchemy. The same pair now serves the owner-local live coordinator. The Alchemy key stays in the exact RPC bearer header. Textile preview, firm RFQ and status use the separate Textile transport. Existing one-block, canonical block, nonce, fee, simulation, receipt and attribution checks still apply.
+
+Use the secure Windows launcher from a physical or attached interactive PowerShell console. For live-owner mode, leave stdin and stdout attached to that console. The launcher pipes the key privately into Node and the helper reopens the Windows console input for existing TTY authorizations. Do not pipe or redirect live-owner output. Opening the helper does not authorize a gate. Stop if console binding, RPC checks, wallet selection, the expected nonce or allowance, or a displayed wallet request cannot be verified. No execution is authorized by Step 3B implementation or the read-only acceptance.
