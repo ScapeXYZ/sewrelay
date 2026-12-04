@@ -16,5 +16,5 @@
 
 - **Fixture extraction:** Use a verified matching recorded quotation through the normal review and consent flow. Say “This record is a fixture. The owner reviews the suggested fields before accepting them.” If the fixture supplies no usable suggestion, show manual entry.
 - **Live AI:** Include only after a separately approved run meets acceptance and the actual result can be shown safely. Show owner review and grounding. For a failure, describe the observed fallback.
-- **Textile conversion:** Replace the empty-state sentence only after independent receipt, Transfer and attribution verification and publication of the sanitized Tier 1 record. Show the verified hash and amounts and say “This was a project-team conversion. No independent user participated, and Loops crediting is unconfirmed.” Keep the supplier-payment boundary visible.
+- **Textile conversion:** Keep the empty-state shot. Direct execution is closed for this release. No conversion or supplier payment was executed.
 - **Supplier payment, Altana and traction:** Leave these scenes out while their respective requirements remain incomplete. Keep the independent-pilot disclosure visible.

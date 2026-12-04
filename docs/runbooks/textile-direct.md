@@ -1,5 +1,7 @@
 # Textile direct G1 source review
 
+**Release status (December 4, 2026).** Direct execution is closed for this release. The procedures below are retained as implementation and review history. See the [release outcome](../textile-release-outcome.md) for the failed pre-execution RPC checks.
+
 Reviewed December 3, 2026 WAT. G1 remains open. This document records verified inputs and blockers before selecting execution policy or running a firm RFQ.
 
 ## Verified integration facts

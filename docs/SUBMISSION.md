@@ -8,7 +8,7 @@ Reads Textile's public indicative preview on Celo mainnet. No firm quote, no swa
 
 All demonstration orders and quotations are synthetic. A sourcing confirmation records a decision without authorizing money movement. Supplier payments are unavailable, and recipient wallet control remains unverified.
 
-- **Textile.** The owner-local keyless helper passed G1 acceptance. The application shows an indicative preview and has no conversion execution route. The separate pre-G2 evidence and approval conditions still apply. There is no verified team conversion or payment published for this flow. [Runbook](runbooks/textile-direct.md) · [Publication manifest](evidence/tier-one-execution.json)
+- **Textile.** The owner-local keyless helper passed G1 and offline verification. Both three-sample pre-execution RPC diagnostics failed the one-block agreement guard. Direct execution is closed for this release. No conversion or supplier payment was executed. Tier 2 settlement remains roadmap only. [Release outcome](textile-release-outcome.md) · [Publication manifest](evidence/tier-one-execution.json)
 - **AI.** The deployed experience is fixture-only with manual fallback. The live adapters and exact-source workflow are implemented and offline-tested. Live acceptance remains pending after failed trials. [Evaluation evidence](evidence/ai-eval)
 - **Altana.** The pinned SDK returned a wildcard EIP-7702 authorization with chain ID 0. That exceeds the approved scope, so provisioning is excluded. [Chain-scope evidence](evidence/m1/provisioning-chain-scope.md)
 - **Outreach.** The [outreach log](pilot/outreach-log.md) contains no recorded entries. No independent pilot, independent transaction or verified commercial outcome was secured.
@@ -29,7 +29,7 @@ The registration is identity evidence. It does not establish sponsor execution o
 
 Build with Node.js 24.14.1 and use PostgreSQL 16 with migrations 001–016 and 021 for the fixture-only review database. Follow the [README](../README.md) for restricted roles, account seeding, the offline suites and the production build. Use only clearly labeled synthetic data for the demo.
 
-Open / for the landing page, /login for the owner workspace, /judge/login for read-only synthetic access, /agent for the ERC-8004 identity, and /evidence for the independent-pilot disclosure, registration receipt and separate team execution panel. Use the [December 6 recording script](DEMO-DECEMBER-6.md). Keep the extraction and Textile evidence scenes conditional on actual acceptance and a verified result.
+Open / for the landing page, /login for the owner workspace, /judge/login for read-only synthetic access, /agent for the ERC-8004 identity, and /evidence for the independent-pilot disclosure, registration receipt and separate team execution panel. Use the [December 6 recording script](DEMO-DECEMBER-6.md). Keep live extraction conditional on acceptance. Show the Textile preview and the empty conversion evidence panel.
 
 ## External market context
 
@@ -38,4 +38,4 @@ Open / for the landing page, /login for the owner workspace, /judge/login for re
 
 ### Evidence publication rule
 
-The application renders transaction success only from the checked-in sanitized manifest. Before adding a record, compare the canonical Celo receipt and exact USD₮ debit and cNGN credit through the approved G4 reconciliation, verify the assigned tag exactly once, and have the sanitized projection approved. Do not copy the journal or RFQ payload. The allowed fields are the conversion kind, chain ID, transaction hash, matching successful receipt hash and block number, atomic USD₮ and cNGN amounts, and the decoded attribution code. Link the receipt through its public explorer address. Keep supplier-payment status disabled.
+The checked-in manifest is empty for Textile conversion in this release. In a future authorized release, the application can render transaction success only from the checked-in sanitized manifest. Before adding a record, compare the canonical Celo receipt and exact USD₮ debit and cNGN credit through the approved G4 reconciliation, verify the assigned tag exactly once, and have the sanitized projection approved. Do not copy the journal or RFQ payload. The allowed fields are the conversion kind, chain ID, transaction hash, matching successful receipt hash and block number, atomic USD₮ and cNGN amounts, and the decoded attribution code. Link the receipt through its public explorer address. Keep supplier-payment status disabled.

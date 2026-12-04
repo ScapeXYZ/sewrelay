@@ -1,0 +1,189 @@
+{
+    "network":  "Celo mainnet",
+    "maximumHeadDifference":  1,
+    "maximumClockSpreadMs":  20000,
+    "diagnostics":  [
+                        {
+                            "diagnostic":  "F2",
+                            "sourceCommit":  "bf05b5ece03cb7c27190a46e41f229db24e95ad9",
+                            "previewRequested":  false,
+                            "samples":  [
+                                            {
+                                                "sample":  1,
+                                                "startedAtUtc":  "2026-12-04T13:25:34.8390000Z",
+                                                "headDifference":  2,
+                                                "commonHeight":  84489974,
+                                                "clockSpreadMs":  4329,
+                                                "result":  "rpc-head-disagreement",
+                                                "endpoints":  [
+                                                                  {
+                                                                      "host":  "celo-rpc.publicnode.com",
+                                                                      "chainId":  42220,
+                                                                      "headNumber":  84489976,
+                                                                      "headHash":  "0xb2ea869ba93da06d4e525f688e86a0b411ee58cc69a403a09960efbed964dffa",
+                                                                      "headAtUtc":  "2026-12-04T13:25:34.0000000Z",
+                                                                      "headResponseMs":  922,
+                                                                      "commonHash":  "0xdc0037f7b3643c6c7a36a4db626a611d12016681bdaaa9b9279a8074b61bf10e"
+                                                                  },
+                                                                  {
+                                                                      "host":  "forno.celo.org",
+                                                                      "chainId":  42220,
+                                                                      "headNumber":  84489974,
+                                                                      "headHash":  "0xdc0037f7b3643c6c7a36a4db626a611d12016681bdaaa9b9279a8074b61bf10e",
+                                                                      "headAtUtc":  "2026-12-04T13:25:32.0000000Z",
+                                                                      "headResponseMs":  902,
+                                                                      "commonHash":  "0xdc0037f7b3643c6c7a36a4db626a611d12016681bdaaa9b9279a8074b61bf10e"
+                                                                  }
+                                                              ]
+                                            },
+                                            {
+                                                "sample":  2,
+                                                "startedAtUtc":  "2026-12-04T13:25:44.8390000Z",
+                                                "headDifference":  2,
+                                                "commonHeight":  84489984,
+                                                "clockSpreadMs":  3757,
+                                                "result":  "rpc-head-disagreement",
+                                                "endpoints":  [
+                                                                  {
+                                                                      "host":  "celo-rpc.publicnode.com",
+                                                                      "chainId":  42220,
+                                                                      "headNumber":  84489986,
+                                                                      "headHash":  "0x28531a7b359a12b55dd34df86f94d35f579c43d64066f915bec0a20798efa46d",
+                                                                      "headAtUtc":  "2026-12-04T13:25:44.0000000Z",
+                                                                      "headResponseMs":  442,
+                                                                      "commonHash":  "0x2326d52a91e6b417c43bbf8219fec664b0b84203bc9e327772676194eb2d6c55"
+                                                                  },
+                                                                  {
+                                                                      "host":  "forno.celo.org",
+                                                                      "chainId":  42220,
+                                                                      "headNumber":  84489984,
+                                                                      "headHash":  "0x2326d52a91e6b417c43bbf8219fec664b0b84203bc9e327772676194eb2d6c55",
+                                                                      "headAtUtc":  "2026-12-04T13:25:42.0000000Z",
+                                                                      "headResponseMs":  414,
+                                                                      "commonHash":  "0x2326d52a91e6b417c43bbf8219fec664b0b84203bc9e327772676194eb2d6c55"
+                                                                  }
+                                                              ]
+                                            },
+                                            {
+                                                "sample":  3,
+                                                "startedAtUtc":  "2026-12-04T13:25:54.8420000Z",
+                                                "headDifference":  2,
+                                                "commonHeight":  84489994,
+                                                "clockSpreadMs":  4196,
+                                                "result":  "rpc-head-disagreement",
+                                                "endpoints":  [
+                                                                  {
+                                                                      "host":  "celo-rpc.publicnode.com",
+                                                                      "chainId":  42220,
+                                                                      "headNumber":  84489996,
+                                                                      "headHash":  "0x62ef3e3aa03059aa9e3c7e079b65d3e236373bfe419578f51658e8f8d5ab9d1d",
+                                                                      "headAtUtc":  "2026-12-04T13:25:54.0000000Z",
+                                                                      "headResponseMs":  595,
+                                                                      "commonHash":  "0x3c04d5529dfe0db1e310626ea1ed225388c59ec4f5fd0b74636f5adc0324dbb1"
+                                                                  },
+                                                                  {
+                                                                      "host":  "forno.celo.org",
+                                                                      "chainId":  42220,
+                                                                      "headNumber":  84489994,
+                                                                      "headHash":  "0x3c04d5529dfe0db1e310626ea1ed225388c59ec4f5fd0b74636f5adc0324dbb1",
+                                                                      "headAtUtc":  "2026-12-04T13:25:52.0000000Z",
+                                                                      "headResponseMs":  792,
+                                                                      "commonHash":  "0x3c04d5529dfe0db1e310626ea1ed225388c59ec4f5fd0b74636f5adc0324dbb1"
+                                                                  }
+                                                              ]
+                                            }
+                                        ]
+                        },
+                        {
+                            "diagnostic":  "F3",
+                            "sourceCommit":  "0d7bcc7e2b2b51c39813978419bf57a70aef2fd9",
+                            "previewRequested":  false,
+                            "samples":  [
+                                            {
+                                                "sample":  1,
+                                                "startedAtUtc":  "2026-12-04T13:36:13.5380000Z",
+                                                "headDifference":  3,
+                                                "commonHeight":  84490612,
+                                                "clockSpreadMs":  5350,
+                                                "result":  "rpc-head-disagreement",
+                                                "endpoints":  [
+                                                                  {
+                                                                      "host":  "celo-rpc.publicnode.com",
+                                                                      "chainId":  42220,
+                                                                      "headNumber":  84490615,
+                                                                      "headHash":  "0x7e6133c13134d69b8208bdead5a5558c12845c0c919c4993f2b8ff87def90586",
+                                                                      "headAtUtc":  "2026-12-04T13:36:13.0000000Z",
+                                                                      "headResponseMs":  720,
+                                                                      "commonHash":  "0x1b28d90c5438f4a8a668a2d8a25d95365e73b7e30dc195149de06dcb4d483984"
+                                                                  },
+                                                                  {
+                                                                      "host":  "celo.drpc.org",
+                                                                      "chainId":  42220,
+                                                                      "headNumber":  84490612,
+                                                                      "headHash":  "0x1b28d90c5438f4a8a668a2d8a25d95365e73b7e30dc195149de06dcb4d483984",
+                                                                      "headAtUtc":  "2026-12-04T13:36:10.0000000Z",
+                                                                      "headResponseMs":  975,
+                                                                      "commonHash":  "0x1b28d90c5438f4a8a668a2d8a25d95365e73b7e30dc195149de06dcb4d483984"
+                                                                  }
+                                                              ]
+                                            },
+                                            {
+                                                "sample":  2,
+                                                "startedAtUtc":  "2026-12-04T13:36:23.5510000Z",
+                                                "headDifference":  2,
+                                                "commonHeight":  84490623,
+                                                "clockSpreadMs":  3630,
+                                                "result":  "rpc-head-disagreement",
+                                                "endpoints":  [
+                                                                  {
+                                                                      "host":  "celo-rpc.publicnode.com",
+                                                                      "chainId":  42220,
+                                                                      "headNumber":  84490625,
+                                                                      "headHash":  "0x20137807082f5c0001dd65781be560c1b0911dd5f5abeffdc8419d75b66dd7a5",
+                                                                      "headAtUtc":  "2026-12-04T13:36:23.0000000Z",
+                                                                      "headResponseMs":  481,
+                                                                      "commonHash":  "0x00a553626235b81461a73d24e87324399491c4ee3ed2606afc7c208ed0407d50"
+                                                                  },
+                                                                  {
+                                                                      "host":  "celo.drpc.org",
+                                                                      "chainId":  42220,
+                                                                      "headNumber":  84490623,
+                                                                      "headHash":  "0x00a553626235b81461a73d24e87324399491c4ee3ed2606afc7c208ed0407d50",
+                                                                      "headAtUtc":  "2026-12-04T13:36:21.0000000Z",
+                                                                      "headResponseMs":  525,
+                                                                      "commonHash":  "0x00a553626235b81461a73d24e87324399491c4ee3ed2606afc7c208ed0407d50"
+                                                                  }
+                                                              ]
+                                            },
+                                            {
+                                                "sample":  3,
+                                                "startedAtUtc":  "2026-12-04T13:36:33.5590000Z",
+                                                "headDifference":  2,
+                                                "commonHeight":  84490633,
+                                                "clockSpreadMs":  3997,
+                                                "result":  "rpc-head-disagreement",
+                                                "endpoints":  [
+                                                                  {
+                                                                      "host":  "celo-rpc.publicnode.com",
+                                                                      "chainId":  42220,
+                                                                      "headNumber":  84490635,
+                                                                      "headHash":  "0x5b6a5623bf0e961325d5b80326bdeccf86d866fda327f0a9f432dd249639517f",
+                                                                      "headAtUtc":  "2026-12-04T13:36:33.0000000Z",
+                                                                      "headResponseMs":  472,
+                                                                      "commonHash":  "0xe77d478e2827a024114044fb1d67e5ef363131701360ef7f9fbcd77651b275b1"
+                                                                  },
+                                                                  {
+                                                                      "host":  "celo.drpc.org",
+                                                                      "chainId":  42220,
+                                                                      "headNumber":  84490633,
+                                                                      "headHash":  "0xe77d478e2827a024114044fb1d67e5ef363131701360ef7f9fbcd77651b275b1",
+                                                                      "headAtUtc":  "2026-12-04T13:36:31.0000000Z",
+                                                                      "headResponseMs":  670,
+                                                                      "commonHash":  "0xe77d478e2827a024114044fb1d67e5ef363131701360ef7f9fbcd77651b275b1"
+                                                                  }
+                                                              ]
+                                            }
+                                        ]
+                        }
+                    ]
+}
