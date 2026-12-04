@@ -1,10 +1,11 @@
 param(
     [switch]$LiveOwner,
+    [switch]$S1,
     [string]$StateDirectory
 )
 $ErrorActionPreference = 'Stop'
 
-function Invoke-AlchemyReadOnly([Security.SecureString]$Credential, [string]$LiveStateDirectory) {
+function Invoke-AlchemyReadOnly([Security.SecureString]$Credential, [string]$LiveStateDirectory, [switch]$S1) {
     $process = $null
     $bytes = $null
     $pointer = [IntPtr]::Zero
@@ -28,7 +29,8 @@ function Invoke-AlchemyReadOnly([Security.SecureString]$Credential, [string]$Liv
         if ($LiveStateDirectory) {
             $directory = Get-Item -LiteralPath $LiveStateDirectory
             if (!$directory.PSIsContainer) { throw 'private-state-directory-required' }
-            $info.Arguments += ' --live-owner "' + $directory.FullName.TrimEnd('\') + '"'
+            $liveFlag = if ($S1) { '--live-owner-s1' } else { '--live-owner' }
+            $info.Arguments += ' ' + $liveFlag + ' "' + $directory.FullName.TrimEnd('\') + '"'
         }
         $info.UseShellExecute = $false
         $info.RedirectStandardInput = $true
@@ -57,9 +59,10 @@ function Invoke-AlchemyReadOnly([Security.SecureString]$Credential, [string]$Liv
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
+    if ($S1 -and !$LiveOwner) { throw 'live-cli-flag-required' }
     if (([bool]$LiveOwner) -ne ([bool]$StateDirectory)) { throw 'live-cli-flag-required' }
     if ([Console]::IsInputRedirected -or ($LiveOwner -and [Console]::IsOutputRedirected)) { throw 'interactive-terminal-required' }
     $credential = Read-Host 'Paste the Alchemy Celo API key (hidden)' -AsSecureString
-    try { Invoke-AlchemyReadOnly -Credential $credential -LiveStateDirectory $StateDirectory }
+    try { Invoke-AlchemyReadOnly -Credential $credential -LiveStateDirectory $StateDirectory -S1:$S1 }
     finally { if ($null -ne $credential) { $credential.Dispose() } }
 }

@@ -116,3 +116,20 @@ test('first failed sample or preflight snapshot prevents the preview',async()=>{
     assert.doesNotMatch(JSON.stringify(events),/synthetic-value-for-tests/);
   }
 });
+
+test('S1 rejects Alchemy credential paths and never exposes an upstream bearer or URL',async()=>{
+  const privatePath='https://celo-mainnet.g.alchemy.com/v2/synthetic-url-credential';
+  assert.throws(()=>diagnosticLine({kind:'sample',endpoint:privatePath},key),/^Error: diagnostic-held$/);
+  const opts={method:'POST',redirect:'error',headers:{'content-type':'application/json'},
+    body:JSON.stringify({method:'eth_chainId'})};
+  let dispatches=0;
+  const send=alchemyTransport(key,async(url,options)=>{
+    dispatches++;
+    assert.equal(url,alchemy);
+    assert.equal(options.headers.get('authorization'),'Bearer '+key);
+    throw Error(options.headers.get('authorization')+' '+privatePath);
+  });
+  await assert.rejects(send(privatePath,opts),/^Error: rpc-destination-refused$/);
+  await assert.rejects(send(alchemy,opts),/^Error: rpc-transport-failed$/);
+  assert.equal(dispatches,1);
+});

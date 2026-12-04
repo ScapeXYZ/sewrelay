@@ -54,7 +54,7 @@ export async function runAlchemyDiagnostic(readers,{wait=delay,report}={}) {
 
 export function diagnosticLine(event,key) {
   const line=JSON.stringify(event);
-  if(line.includes(key)) throw Error('diagnostic-held');
+  if(line.includes(key)||/https?:\/\/[^"\s]*alchemy\.com/i.test(line)) throw Error('diagnostic-held');
   return line;
 }
 
@@ -91,7 +91,7 @@ export function openOwnerConsole() {
 if(process.argv[1]&&pathToFileURL(realpathSync(process.argv[1])).href===import.meta.url){
   try{
     const [credentialFlag,mode,stateDirectory,...extra]=process.argv.slice(2);
-    const live=mode==='--live-owner'&&!!stateDirectory&&extra.length===0;
+    const live=['--live-owner','--live-owner-s1'].includes(mode)&&!!stateDirectory&&extra.length===0;
     if(credentialFlag!=='--credential-stdin'||(!live&&mode!==undefined)) throw Error('interactive-terminal-required');
     const input=live?openOwnerConsole():null;
     try{

@@ -3,7 +3,7 @@ import { publicNodeRpc, textilePreviewUrl } from './read-only.mjs';
 export const alchemyRpc='https://celo-mainnet.g.alchemy.com/v2';
 const allowedTargets=new Set([publicNodeRpc,alchemyRpc,textilePreviewUrl]);
 const rpcReadMethods=new Set(['eth_getBlockByNumber','eth_chainId','eth_getTransactionCount','eth_getBalance','eth_getCode','eth_call',
-  'eth_estimateGas','eth_gasPrice','eth_getTransactionByHash','eth_getTransactionReceipt']);
+  'eth_estimateGas','eth_gasPrice','eth_maxPriorityFeePerGas','eth_getTransactionByHash','eth_getTransactionReceipt']);
 export function alchemyTransport(key,send=fetch) {
   if(typeof key!=='string'||!/^[A-Za-z0-9_-]{1,256}$/.test(key)) throw Error('alchemy-credential-required');
   return async (url,options) => {

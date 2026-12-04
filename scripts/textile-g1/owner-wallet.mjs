@@ -151,7 +151,7 @@ export async function sendReviewedSwap(provider,transaction,promptBefore) {
   return provider.request({method:'eth_sendTransaction',params:[transaction]});
 }
 
-export function bindOwnerPage(document,getWallet,call,{live=false}={}) {
+export function bindOwnerPage(document,getWallet,call,{live=false,s1=false}={}) {
   const form=document.querySelector('#owner-gates');
   const shown=document.querySelector('#typed-proof');
   const result=document.querySelector('#owner-result');
@@ -203,12 +203,36 @@ export function bindOwnerPage(document,getWallet,call,{live=false}={}) {
         await checkOwner(provider);
         challenge=null;
         const value=await call(action,{confirmation,revision:revision()});
+        if(s1){
+          challenge={digest:value.summary.digest,provider};
+          shown.textContent='';
+          update(value);
+          terminal.textContent='CONFIRM '+value.summary.code;
+          return;
+        }
         challenge={...value.proof,provider};
         shown.textContent=challenge.wire;
         document.querySelector('#proof-time').textContent=new Date(JSON.parse(challenge.wire).message.issuedAt).toISOString();
         update(value);
       } else if(action==='sign') {
         const provider=getWallet();
+        if(s1){
+          if(!challenge||challenge.provider!==provider)throw Error('proof-display-mismatch');
+          const armed=challenge;
+          challenge=null;
+          await checkOwner(provider);
+          const value=await call('permit',{confirmation,revision:revision(),digest:armed.digest});
+          const proof=value.proof;
+          shown.textContent=proof.wire;
+          document.querySelector('#proof-time').textContent=new Date(JSON.parse(proof.wire).message.issuedAt).toISOString();
+          update(value);
+          terminal.textContent='G3 proof digest: '+proof.digest;
+          if(getWallet()!==provider)throw Error('proof-display-mismatch');
+          if(Date.now()-JSON.parse(proof.wire).message.issuedAt>50000)throw Error('proof-expired');
+          const signature=await signDisplayedProof(provider,proof.wire);
+          update(await call('request',{confirmation,revision:revision(),nonce:proof.nonce,digest:proof.digest,signature}));
+          return;
+        }
         if(!challenge||challenge.provider!==provider||challenge.wire!==shown.textContent)throw Error('proof-display-mismatch');
         const proof=challenge;
         challenge=null;
@@ -228,7 +252,7 @@ export function bindOwnerPage(document,getWallet,call,{live=false}={}) {
         const shownTx=transactionPreview;
         if(live&&(!shownTx||shownTx.provider!==provider||shownTx.wire!==displayed.textContent||shownTx.gate!==(action==='approve'?'G2':'G4')))
           throw Error('transaction-display-mismatch');
-        const value=await call(action,{confirmation,revision:revision(),...(action==='approve'?{ownerFeeReview:form.elements.namedItem('approval-fee-review').checked}:{prompt}),...(live?{digest:shownTx.digest}:{})});
+        const value=await call(action,{confirmation,revision:revision(),...(action==='approve'?{ownerFeeReview:form.elements.namedItem('approval-fee-review').checked}:s1?{ownerFeeReview:form.elements.namedItem('s1-swap-fee-review').checked}:{prompt}),...(live?{digest:shownTx.digest}:{})});
         transactionPreview=null;
         update(value);
         if(live&&JSON.stringify(value.transaction)!==shownTx.wire)throw Error('transaction-display-mismatch');
@@ -239,6 +263,12 @@ export function bindOwnerPage(document,getWallet,call,{live=false}={}) {
       const messages={
         'wallet-or-chain-mismatch':'Select the configured owner account on Celo mainnet.',
         'proof-refresh-required':'The proof expired. Review run status before preparing a fresh proof.',
+        'wallet-selection-required':'Select Rabby again before reviewing the proof.',
+        'approval-event-invalid':'The referenced approval event could not be verified.',
+        'swap-fee-review-required':'The prepared fee no longer covers the estimate or fee review is missing.',
+        'proof-expired':'The proof expired before dispatch.',
+        'proof-future-dated':'The signed timestamp is ahead of the observed machine time.',
+        'proof-clock-disagreement':'The machine, chain or Textile clock exceeded the permitted drift.',
         'proof-stale':'The proof expired or its clocks disagreed. Review run status.',
         'terminal-authorization-required':'Terminal authorization was absent, expired or bound to a different action.',
         'activation-denied':'The review phrase or revision does not match. Read status.',

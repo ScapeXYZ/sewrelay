@@ -33,7 +33,7 @@ function terminalHarness(){
     await reply('AUTHORIZE '+[binding.gate,binding.runId,binding.revision,binding.digest].join(' '));
     await reply(prompt=>wrong?'CONFIRM wrong':prompt.substring('Type '.length,prompt.length-2));
   }
-  return {terminal,grant,advance:ms=>{time+=ms;},close:async()=>{await reply('EXIT');await running;}};
+  return {terminal,grant,reply,advance:ms=>{time+=ms;},close:async()=>{await reply('EXIT');await running;}};
 }
 
 test('terminal interlock rejects non-TTY streams, wrong challenges, expiry, changed binding and reuse',async t=>{
@@ -83,6 +83,7 @@ async function harness(t,variant='baseline'){
   let allowance=0n;
   let when=f.clock.machine,refuseObservations=false,blockCompletionWrite=false,refuseTextileStatus=false,readCount=0;
   let attributes=()=> '0x3db6be2b'+'00'.repeat(174);
+  let textileDrift=0;
   let rpcGasPrice='0x174876e800';
   let maxFee='0x174876e800';
   const {wallet,sellToken,buyToken,reactor}=f.account;
@@ -100,7 +101,7 @@ async function harness(t,variant='baseline'){
         assert.equal(req.headers.authorization,'Bearer synthetic-alchemy-test');
       } else assert.equal(req.headers.authorization,undefined);
       res.setHeader('content-type','application/json');
-      res.setHeader('date',new Date(when).toUTCString());
+      res.setHeader('date',new Date(when+textileDrift).toUTCString());
       if(source==='api.textilecredit.com'){
         if(req.url==='/v2/rfq/preview'){
           const {at,...data}=f.preview;
@@ -135,6 +136,7 @@ async function harness(t,variant='baseline'){
         case 'eth_getTransactionCount':result='0x'+nonce.toString(16);break;
         case 'eth_getBalance':result='0xde0b6b3a7640000';break;
         case 'eth_getCode':result='0x';break;
+        case 'eth_maxPriorityFeePerGas':result='0xf4240';break;
         case 'eth_gasPrice':result=rpcGasPrice;break;
         case 'eth_estimateGas':result='0x1d4c0';break;
         case 'eth_getTransactionByHash':result=transactions.get(params[0])??null;break;
@@ -174,8 +176,8 @@ async function harness(t,variant='baseline'){
     vault:{putForRun(run,attempt,id,claim){claims.set(run+':'+attempt,{id,claim});if(interruptClaim)throw Error('fixture crash after claim');},
       getForRun(run,attempt){return claims.get(run+':'+attempt);},expireForRun(){throw Error('unexpected expiry');}}
   };
-  async function open(){
-    const app=await startLiveOwner(['--live-owner',root],adapters);
+  async function open(mode='--live-owner'){
+    const app=await startLiveOwner([mode,root],adapters);
     t.after(()=>app.close());
     const html=await fetch(app.url).then(r=>r.text());
     assert.match(html,/Live owner mode/);
@@ -198,11 +200,11 @@ async function harness(t,variant='baseline'){
       assert.equal(transaction.chainId,chainId);
       assert.equal(Number(transaction.nonce),nonce++);
       const hash=isApproval?approval:swap;
-      const rpc={...transaction,input:transaction.data,hash,type:'0x2',gas:'0x1d4c0',maxFeePerGas:maxFee,
+      const rpc={...transaction,input:transaction.data,hash,type:'0x2',gas:transaction.gas??'0x1d4c0',maxFeePerGas:transaction.maxFeePerGas??maxFee,
         blockNumber:'0x10',blockHash};
       transactions.set(hash,rpc);
       if(isApproval)allowance=1000000n;
-      const logs=isApproval?[]:f.receipt.logs.map((entry,index)=>({...entry,
+      const logs=isApproval?[{address:sellToken,topics:['0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925',word(wallet),word(reactor)],data:word(1000000n),removed:false,transactionHash:hash,blockHash,blockNumber:'0x10',logIndex:'0x0'}]:f.receipt.logs.map((entry,index)=>({...entry,
         removed:false,transactionHash:hash,blockNumber:'0x10',blockHash,logIndex:'0x'+index.toString(16)}));
       receipts.set(hash,{status:'0x1',transactionHash:hash,blockNumber:'0x10',blockHash,
         gasUsed:'0x1d4c0',effectiveGasPrice:'0x1',type:'0x2',l1Fee:'0x0',operatorFeeScalar:'0x0',operatorFeeConstant:'0x0',logs});
@@ -247,8 +249,8 @@ async function harness(t,variant='baseline'){
   return {open,approve,prove,auth,prompt,walletStub,operator,quoteRequests,hosts,claims,calls,root,
     refuseTextileStatus:()=>{refuseTextileStatus=true;},refuseObservations:()=>{refuseObservations=true;},
     blockCompletion:(block=true)=>{blockCompletionWrite=block;},observations:()=>readCount,
-    setAttributes:value=>{attributes=value;},setApprovalReceipt:fields=>Object.assign(receipts.get(approval),fields),setGasPrice:value=>{rpcGasPrice=value;},mutateFee:fee=>{maxFee=fee;},setQuoteError:error=>{quoteError=error;},revert:()=>{simulateRevert=true;},
-    advance:ms=>{when+=ms;},interruptClaim:()=>{interruptClaim=true;},dropResponse:()=>{dropResponse=true;}};
+    setSwapReceipt:fields=>Object.assign(receipts.get(swap),fields),setAttributes:value=>{attributes=value;},setApprovalReceipt:fields=>Object.assign(receipts.get(approval),fields),setGasPrice:value=>{rpcGasPrice=value;},mutateFee:fee=>{maxFee=fee;},setQuoteError:error=>{quoteError=error;},revert:()=>{simulateRevert=true;},
+    setTextileDrift:value=>{textileDrift=value;},advance:ms=>{when+=ms;},interruptClaim:()=>{interruptClaim=true;},dropResponse:()=>{dropResponse=true;}};
 }
 
 test('live-owner mode runs G2 through G4 with separate terminal challenges and read-only restart reconciliation',async t=>{
@@ -646,4 +648,142 @@ test('G3 legacy recovery requires its own terminal grant, survives restart and p
   const {body:final}=await app.request('status');
   assert.equal((await app.request('prepare',h.auth(final,'G3'))).body.error,'firm-request-limit');
   assert.equal(h.quoteRequests.length,1);
+});
+
+test('S1 arms via a short terminal code bound to exactly one reviewed action',async t=>{
+  const operator=terminalHarness();
+  t.after(()=>operator.close());
+  assert.equal(typeof operator.terminal.offer,'function');
+});
+
+test('S1 opens a separate journal for a G2 approval reference',async t=>{
+  const h=await harness(t);
+  const original=await h.open();
+  await h.approve(original);
+  const {body:prior}=await original.request('status');
+  const next=await h.open('--live-owner-s1');
+  const {body:current}=await next.request('status');
+  assert.notEqual(current.runId,prior.runId);
+});
+
+async function s1Proof(h,app){
+  const {body:state}=await app.request('status');
+  const fields=h.auth(state,'G3');
+  const {body:armed}=await app.request('prepare',fields);
+  assert.equal(armed.summary.status,'proof-armed');
+  assert.equal(armed.proof,undefined);
+  const binding={...fields,digest:armed.summary.digest};
+  await h.operator.grant({gate:'G3',runId:state.runId,revision:state.revision,digest:binding.digest});
+  assert.equal((await app.request('permit',binding)).body.error,'terminal-authorization-required');
+  // A correctly formatted full command is still forbidden for the short-only gate.
+  await h.operator.reply('AUTHORIZE G3-SHORT '+state.runId+' '+state.revision+' '+binding.digest);
+  assert.equal((await app.request('permit',binding)).body.error,'terminal-authorization-required');
+  await h.operator.reply('CONFIRM '+armed.summary.code);
+  const response=await app.request('permit',binding);
+  return {...response,fields};
+}
+
+test('S1 spans reference import, late proof minting, one RFQ and prepared G4 fee reconciliation',async t=>{
+  const h=await harness(t);
+  const old=await h.open();
+  await h.approve(old);
+  const {body:prior}=await old.request('status');
+  const source=join(h.root,'keyless-live');
+  const before=readdirSync(source).map(name=>readFileSync(join(source,name),'utf8'));
+  let app=await h.open('--live-owner-s1');
+  const {body:state}=await app.request('status');
+  assert.equal((await app.request('approvalPreview',h.auth(state,'G2'))).status,409);
+  const {body:permitted,fields}=await s1Proof(h,app);
+  assert.equal(permitted.summary.status,'proof-permitted');
+  const signature=await signDisplayedProof(h.walletStub,permitted.proof.wire);
+  const request={...fields,revision:permitted.revision,digest:permitted.proof.digest,nonce:permitted.proof.nonce,signature};
+  const {body:quoted}=await app.request('request',request);
+  assert.equal(quoted.summary.status,'quoted');
+  assert.equal((await app.request('request',request)).status,409);
+  assert.equal(h.quoteRequests.length,1);
+  const swapFields=h.auth(quoted,'G4');
+  const {body:review}=await app.request('swapPreview',swapFields);
+  assert.equal(review.summary.worstCaseWei,'12000000000000000');
+  assert.equal(review.summary.rabbyLimitWei,'200000000000000000');
+  await h.operator.grant(review.authorization);
+  assert.equal((await app.request('swap',{...swapFields,digest:review.authorization.digest,ownerFeeReview:false})).status,409);
+  const {body:ready}=await app.request('swap',{...swapFields,digest:review.authorization.digest,ownerFeeReview:true});
+  assert.deepEqual(ready.transaction,review.transaction);
+  assert.equal((await app.request('swapHash',{...h.auth(ready,'G4'),hash:await sendReviewedSwap(h.walletStub,ready.transaction)})).status,200);
+  app=await h.open('--live-owner-s1');
+  h.setSwapReceipt({l1Fee:null});
+  const {body:held}=await app.request('status');
+  assert.equal(held.summary.status,'actual-fee-unverified-hold');
+  assert.equal(held.summary.fee.gas,review.transaction.gas);
+  app=await h.open('--live-owner-s1');
+  h.setSwapReceipt({l1Fee:'0x0'});
+  const {body:complete}=await app.request('status');
+  assert.equal(complete.summary.status,'swap-and-textile-verified');
+  assert.equal(complete.summary.fee.actualFeeWei,'120000');
+  assert.equal(h.calls.filter(x=>x.method==='eth_sendTransaction').length,2);
+  assert.notEqual(complete.runId,prior.runId);
+  assert.deepEqual(readdirSync(source).map(name=>readFileSync(join(source,name),'utf8')),before);
+  const destination=join(h.root,'keyless-s1');
+  const journal=readdirSync(destination).map(name=>readFileSync(join(destination,name),'utf8')).join('');
+  assert.doesNotMatch(journal,/synthetic-alchemy-test|celo-mainnet\.g\.alchemy\.com\/v2\/|Bearer |rfqc_/);
+});
+
+test('S1 fails closed if the source approval event is missing',async t=>{
+  const h=await harness(t);
+  const old=await h.open();
+  await h.approve(old);
+  await old.request('status');
+  h.setApprovalReceipt({logs:[]});
+  await assert.rejects(h.open('--live-owner-s1'),/approval-event-invalid/);
+});
+
+test('S1 refuses drift before minting and expires late signatures without dispatching',async t=>{
+  const h=await harness(t);
+  const old=await h.open();
+  await h.approve(old);
+  await old.request('status');
+  const app=await h.open('--live-owner-s1');
+  h.setTextileDrift(-7000);
+  assert.equal((await s1Proof(h,app)).body.error,'proof-clock-disagreement');
+  h.setTextileDrift(0);
+  for(const delta of [51000,-1000]){
+    const {body:permitted,fields}=await s1Proof(h,app);
+    assert.equal(permitted.summary.status,'proof-permitted');
+    h.advance(delta);
+    const signature=await signDisplayedProof(h.walletStub,permitted.proof.wire);
+    const result=await app.request('request',{...fields,revision:permitted.revision,digest:permitted.proof.digest,
+      nonce:permitted.proof.nonce,signature});
+    assert.equal(result.body.error,delta>0?'proof-expired':'proof-future-dated');
+  }
+  const {body:final}=await app.request('status');
+  assert.equal((await app.request('prepare',h.auth(final,'G3'))).body.error,'proof-attempt-limit');
+  assert.equal(h.quoteRequests.length,0);
+});
+
+test('S1 swap refuses a changed fee, reverted simulation and expired quote before wallet handoff',async t=>{
+  const h=await harness(t);
+  const old=await h.open();
+  await h.approve(old);
+  await old.request('status');
+  const app=await h.open('--live-owner-s1');
+  const {body:permitted,fields}=await s1Proof(h,app);
+  const signature=await signDisplayedProof(h.walletStub,permitted.proof.wire);
+  const {body:quoted}=await app.request('request',{...fields,revision:permitted.revision,digest:permitted.proof.digest,
+    nonce:permitted.proof.nonce,signature});
+  const swapFields=h.auth(quoted,'G4');
+  h.setGasPrice('0x3ffffffffff');
+  assert.equal((await app.request('swapPreview',swapFields)).status,409);
+  h.setGasPrice('0x174876e800');
+  const {body:review}=await app.request('swapPreview',swapFields);
+  await h.operator.grant(review.authorization);
+  const input={...swapFields,digest:review.authorization.digest,ownerFeeReview:true};
+  h.setGasPrice('0x174876e801');
+  assert.equal((await app.request('swap',input)).body.error,'swap-fee-review-required');
+  h.setGasPrice('0x174876e800');
+  h.revert();
+  assert.equal((await app.request('swap',input)).status,409);
+  h.advance(3600000);
+  assert.equal((await app.request('swap',input)).status,409);
+  assert.equal(h.calls.filter(x=>x.method==='eth_sendTransaction').length,1);
+  assert.equal((await app.request('status')).body.revision,quoted.revision);
 });

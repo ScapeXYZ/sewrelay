@@ -202,7 +202,7 @@ export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now,seconda
     }));
     return estimates.reduce((highest,estimate)=>estimate>highest?estimate:highest);
   }
-  async function simulateSwap({transaction,calldataHash,gross,expiresAt,previewClock}) {
+  async function simulateSwap({transaction,calldataHash,gross,expiresAt,previewClock,prepareFee=false}) {
     const state=await snapshot();
     quoteWindow(expiresAt,{machine:state.machine,block:state.blockMs,textile:previewClock},now());
     if(typeof gross!=='bigint'||gross<=0n||gross>1000000n||state.allowance!==1000000n||state.token<gross||state.celo<900000000000000000n||
@@ -220,9 +220,11 @@ export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now,seconda
     const gas=quantity(await callRpc('eth_estimateGas',[call,state.at]));
     const price=quantity(await callRpc('eth_gasPrice'));
     if(gas<=0n||price<=0n||gas*price>250000000000000000n)throw Error('gas-ceiling');
+    const priority=prepareFee?quantity(await callRpc('eth_maxPriorityFeePerGas')):null;
+    if(prepareFee&&!(priority>0n&&priority<price))throw Error('gas-ceiling');
     // Execution estimate only. Future prompts remain subject to the owner's final Rabby review.
     return {kind:'live-read-only',gas,price,nonce:state.nonce,blockHash:state.blockHash,
-      executionEstimateWei:gas*price,allInVerified:false,calldataHash:computedHash};
+      executionEstimateWei:gas*price,priority,allInVerified:false,calldataHash:computedHash};
   }
   async function recordedTransaction(hash,rpcUrl=rpcUrls[0]) {
     const rpc=(method,params)=>callRpc(method,params,rpcUrl);
