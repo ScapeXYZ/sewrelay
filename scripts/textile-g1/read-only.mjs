@@ -30,15 +30,35 @@ const quantity=(s)=> {
   return BigInt(s);
 };
 const hexData=(s,bytes)=>typeof s==='string'&&/^0x(?:[a-f0-9]{2})*$/i.test(s)&&(bytes===undefined||s.length===2+bytes*2);
-export function assessRecordedFee(transaction,receipt) {
-  // Only assess native Celo EIP-1559 receipts with explicit fee components.
+const operatorFields=['operatorFeeScalar','operatorFeeConstant'];
+const operatorFieldsOmitted=receipt=>operatorFields.every(field=>!Object.hasOwn(receipt,field));
+
+function zeroJovianOperatorInput(block,canonical) {
+  const attributes=block?.transactions?.[0];
+  const input=lc(attributes?.input);
+  if(!canonical||lc(block?.hash)!==lc(canonical.hash)||block.number!==canonical.number||
+    attributes?.type!=='0x7e'||attributes.transactionIndex!=='0x0'||
+    lc(attributes.blockHash)!==lc(canonical.hash)||attributes.blockNumber!==canonical.number||
+    lc(attributes.from)!=='0xdeaddeaddeaddeaddeaddeaddeaddeaddead0001'||
+    lc(attributes.to)!=='0x4200000000000000000000000000000000000015'||
+    !hexData(input,178)||!input.startsWith('0x3db6be2b'))return null;
+  // Jovian L1 attributes encode the scalar at bytes 164–167 and constant at 168–175.
+  return /^0{24}$/.test(input.slice(330,354))?input:null;
+}
+
+export function assessRecordedFee(transaction,receipt,{canonicalZeroOperatorFee=false}={}) {
   if(transaction.type!=='0x2'||receipt.type!=='0x2'||(transaction.feeCurrency!==null&&transaction.feeCurrency!==undefined)||
-    (receipt.l1Fee===null||receipt.l1Fee===undefined)||(receipt.operatorFeeScalar===null||receipt.operatorFeeScalar===undefined)||(receipt.operatorFeeConstant===null||receipt.operatorFeeConstant===undefined)) return {status:'unverified'};
-  const used=quantity(receipt.gasUsed),price=quantity(receipt.effectiveGasPrice);
+    typeof receipt.l1Fee!=='string')return {status:'unverified'};
+  const used=quantity(receipt.gasUsed),price=quantity(receipt.effectiveGasPrice),l1=quantity(receipt.l1Fee);
   if(used===0n||used>quantity(transaction.gas)||price>quantity(transaction.maxFeePerGas)) throw Error('receipt-fee-binding');
+  if(operatorFieldsOmitted(receipt)){
+    if(transaction.chainId!=='0xa4ec'||!canonicalZeroOperatorFee||l1!==0n)return {status:'unverified'};
+    return {status:'observed',wei:used*price};
+  }
   // A nonzero scalar needs the active fork formula. Refuse to infer it from a receipt.
-  if(quantity(receipt.operatorFeeScalar)!==0n) return {status:'unverified'};
-  return {status:'observed',wei:used*price+quantity(receipt.l1Fee)+quantity(receipt.operatorFeeConstant)};
+  if(operatorFields.some(field=>typeof receipt[field]!=='string')||quantity(receipt.operatorFeeScalar)!==0n)
+    return {status:'unverified'};
+  return {status:'observed',wei:used*price+l1+quantity(receipt.operatorFeeConstant)};
 }
 
 export function reservationExpiry(latestOrderDeadline,observedAt) {
@@ -220,7 +240,7 @@ export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now,seconda
       quantity(block.number)!==quantity(receipt.blockNumber)) return {kind:'live-read-only',status:'unresolved'};
     return {kind:'live-read-only',status:'observed',transaction,receipt,canonicalBlock:{hash:block.hash,number:block.number}};
   }
-  async function crossRecordedTransaction(hash) {
+  async function crossRecordedTransaction(hash,{corroborateOperatorFees=false}={}) {
     const [primary,secondary]=await Promise.all(rpcUrls.map(url=>recordedTransaction(hash,url)));
     if(primary.status!=='observed'||secondary.status!=='observed')return {kind:'live-read-only',status:'unresolved'};
     const fields=['hash','chainId','from','to','nonce','value','input','gas','maxFeePerGas','type','feeCurrency','blockHash','blockNumber'];
@@ -230,7 +250,14 @@ export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now,seconda
     if(!same(primary.transaction,secondary.transaction,fields)||!same(primary.receipt,secondary.receipt,receiptFields)||
       !Array.isArray(primary.receipt.logs)||primary.receipt.logs.length!==secondary.receipt.logs?.length||
       primary.receipt.logs.some((log,index)=>!same(log,secondary.receipt.logs[index],logFields)))throw Error('rpc-receipt-disagreement');
-    return primary;
+    if(!corroborateOperatorFees||primary.transaction.chainId!=='0xa4ec'||primary.transaction.type!=='0x2'||
+      ![primary,secondary].every(observation=>operatorFieldsOmitted(observation.receipt)))return primary;
+    try{
+      const canonical=primary.canonicalBlock;
+      const blocks=await Promise.all(rpcUrls.map(url=>callRpc('eth_getBlockByNumber',[canonical.number,true],url)));
+      const inputs=blocks.map(block=>zeroJovianOperatorInput(block,canonical));
+      return {...primary,canonicalZeroOperatorFee:inputs[0]!==null&&inputs[0]===inputs[1]};
+    }catch{return primary;}
   }
   function verifyRecordedSwap(observation,expected) {
     return decodeRecordedSwap(observation,expected,{viem,tags});

@@ -82,6 +82,7 @@ async function harness(t,variant='baseline'){
   let nonce=2;
   let allowance=0n;
   let when=f.clock.machine,refuseObservations=false,blockCompletionWrite=false,refuseTextileStatus=false,readCount=0;
+  let attributes=()=> '0x3db6be2b'+'00'.repeat(174);
   let rpcGasPrice='0x174876e800';
   let maxFee='0x174876e800';
   const {wallet,sellToken,buyToken,reactor}=f.account;
@@ -129,7 +130,7 @@ async function harness(t,variant='baseline'){
       const {method,params,id}=JSON.parse(payload);
       let result;
       switch(method){
-        case 'eth_getBlockByNumber':result=block();break;
+        case 'eth_getBlockByNumber':result=params[1]?{...block(),transactions:[{type:'0x7e',from:'0xdeaddeaddeaddeaddeaddeaddeaddeaddead0001',to:'0x4200000000000000000000000000000000000015',input:attributes(source),blockHash,blockNumber:'0x10',transactionIndex:'0x0'}]}:block();break;
         case 'eth_chainId':result=chainId;break;
         case 'eth_getTransactionCount':result='0x'+nonce.toString(16);break;
         case 'eth_getBalance':result='0xde0b6b3a7640000';break;
@@ -244,7 +245,7 @@ async function harness(t,variant='baseline'){
   return {open,approve,prove,auth,prompt,walletStub,operator,quoteRequests,hosts,claims,calls,root,
     refuseTextileStatus:()=>{refuseTextileStatus=true;},refuseObservations:()=>{refuseObservations=true;},
     blockCompletion:(block=true)=>{blockCompletionWrite=block;},observations:()=>readCount,
-    setApprovalReceipt:fields=>Object.assign(receipts.get(approval),fields),setGasPrice:value=>{rpcGasPrice=value;},mutateFee:fee=>{maxFee=fee;},setQuoteError:error=>{quoteError=error;},revert:()=>{simulateRevert=true;},
+    setAttributes:value=>{attributes=value;},setApprovalReceipt:fields=>Object.assign(receipts.get(approval),fields),setGasPrice:value=>{rpcGasPrice=value;},mutateFee:fee=>{maxFee=fee;},setQuoteError:error=>{quoteError=error;},revert:()=>{simulateRevert=true;},
     advance:ms=>{when+=ms;},interruptClaim:()=>{interruptClaim=true;},dropResponse:()=>{dropResponse=true;}};
 }
 
@@ -525,4 +526,31 @@ test('G2 holds on missing all-in fee evidence and on an excessive receipt fee',a
   assert.equal(body.summary.status,'fee-deviation-hold');
   assert.equal(body.summary.fee.actualFeeWei,'50000000000120000');
   assert.equal((await app.request('prepare',h.auth(body,'G3'))).status,409);
+});
+
+test('G2 reconciles the recorded Celo receipt shape only with matching zero operator fee evidence',async t=>{
+  const h=await harness(t);
+  const app=await h.open();
+  h.mutateFee('0x4296edac00');
+  await h.approve(app);
+  h.setApprovalReceipt({gasUsed:'0xd2c1',effectiveGasPrice:'0x2e90fd1240',operatorFeeScalar:undefined});
+  assert.equal((await app.request('status')).body.summary.status,'actual-fee-unverified-hold');
+  h.setApprovalReceipt({operatorFeeConstant:undefined});
+  h.setAttributes(()=> '0x3db6be2b'+'00'.repeat(173));
+  assert.equal((await app.request('status')).body.summary.status,'actual-fee-unverified-hold');
+  // Change the final byte of operatorFeeConstant on the Alchemy response.
+  h.setAttributes(host=> '0x3db6be2b'+'00'.repeat(171)+(host.includes('alchemy')?'01':'00')+'0000');
+  assert.equal((await app.request('status')).body.summary.status,'actual-fee-unverified-hold');
+  h.setAttributes(()=> '0x3db6be2b'+'00'.repeat(171)+'010000');
+  assert.equal((await app.request('status')).body.summary.status,'actual-fee-unverified-hold');
+  h.setAttributes(()=> '0x3db6be2b'+'00'.repeat(174));
+  h.setApprovalReceipt({operatorFeeScalar:null,operatorFeeConstant:null});
+  assert.equal((await app.request('status')).body.summary.status,'actual-fee-unverified-hold');
+  h.setApprovalReceipt({operatorFeeScalar:undefined,operatorFeeConstant:undefined,l1Fee:'0x1'});
+  assert.equal((await app.request('status')).body.summary.status,'actual-fee-unverified-hold');
+  h.setApprovalReceipt({l1Fee:'0x0'});
+  const {body}=await app.request('status');
+  assert.equal(body.summary.status,'approval-confirmed');
+  assert.equal(body.summary.fee.actualFeeWei,'10790653953000000');
+  assert.equal(h.calls.filter(x=>x.method==='eth_sendTransaction').length,1);
 });

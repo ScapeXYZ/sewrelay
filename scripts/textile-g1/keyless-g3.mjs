@@ -98,7 +98,7 @@ export function offlineKeylessG3({root,chainObservation,recoverSigner,transport,
     return {status,completion,fee:state.feeObservation.G4};
   }
   async function liveStatus(state) {
-    const observation=await readRecorded(state.txHash);
+    const observation=await readRecorded(state.txHash,{corroborateOperatorFees:state.pending==='G2'});
     if(observation?.status!=='observed')return {status:'receipt-unresolved'};
     const fee=feeObservation(state,observation);
     const {receipt,transaction:tx}=observation;
@@ -108,7 +108,7 @@ export function offlineKeylessG3({root,chainObservation,recoverSigner,transport,
       tx.value!=='0x0'||digestCalldata(tx.input)!==binding.calldataHash)return {status:'transaction-mismatch-hold',fee};
     if(receipt.status!=='0x1')return {status:'receipt-failed-hold',fee};
     if(state.pending==='G2'){
-      const actual=assessRecordedFee(tx,receipt);
+      const actual=assessRecordedFee(tx,receipt,observation);
       if(actual.status!=='observed')return {status:'actual-fee-unverified-hold',fee};
       fee.actualFeeWei=String(actual.wei);
       if(actual.wei>caps.G2)return {status:'fee-deviation-hold',fee};
