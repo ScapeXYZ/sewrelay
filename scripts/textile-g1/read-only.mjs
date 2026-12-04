@@ -1,8 +1,7 @@
-import { createHash } from 'node:crypto';
 import { clockDriftMs } from './lifecycle.mjs';
 import { quoteWindow } from './handoff.mjs';
 
-const rpcUrl='https://celo-rpc.publicnode.com';
+const rpcUrls=['https://celo-rpc.publicnode.com','https://forno.celo.org'];
 const previewUrl='https://api.textilecredit.com/v2/rfq/preview';
 export const recordedPreview=Object.freeze({
   sellAmount:'1000000',buyAmount:'1440703952',feeAmount:'199',takerPays:'1000000',rateRay:'693967000376493726727835'
@@ -55,10 +54,13 @@ export function decodeRecordedSwap(observation,expected,{viem,tags}) {
     !hexData(expected.hash,32)||lc(tx.hash)!==lc(expected.hash)||lc(r.transactionHash)!==lc(expected.hash)||
     quantity(tx.chainId)!==chain||lc(tx.from)!==lc(wallet)||lc(tx.to)!==lc(reactor)||
     quantity(tx.nonce)!==quantity(expected.nonce)||quantity(tx.value)!==0n||
-    !hexData(expected.untaggedData)||!Array.isArray(r.logs)) throw Error('receipt-binding');
+    (!expected.calldataHash&&!hexData(expected.untaggedData))||!Array.isArray(r.logs)) throw Error('receipt-binding');
   const suffix=tags.toDataSuffix('celo_a320d50f98ec');
   const parsed=tags.fromDataSuffix(tx.input);
-  if(lc(expected.untaggedData).includes(lc(tags.ERC_8021_MARKER).slice(2))||lc(tx.input)!==lc(expected.untaggedData+suffix.slice(2))||
+  const bytesBound=expected.calldataHash?hexData(tx.input)&&viem.keccak256(tx.input)===expected.calldataHash&&
+    lc(tx.input).endsWith(lc(suffix).slice(2))&&!lc(tx.input).slice(0,-(suffix.length-2)).includes(lc(tags.ERC_8021_MARKER).slice(2)):
+    !lc(expected.untaggedData).includes(lc(tags.ERC_8021_MARKER).slice(2))&&lc(tx.input)===lc(expected.untaggedData+suffix.slice(2));
+  if(!bytesBound||
     parsed?.schemaId!==0||parsed.codes.length!==1||parsed.codes[0]!=='celo_a320d50f98ec') throw Error('attribution-mismatch');
   const event=viem.parseAbiItem('event Transfer(address indexed from,address indexed to,uint256 value)');
   const selector=viem.toEventSelector(event);
@@ -97,7 +99,7 @@ export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now}) {
     'function allowance(address owner,address spender) view returns (uint256)',
     'function decimals() view returns (uint8)','function feeController() view returns (address)',
     'function FEE_BPS() view returns (uint256)','function feeRecipient() view returns (address)']);
-  async function callRpc(method,params=[]) {
+  async function callRpc(method,params=[],rpcUrl=rpcUrls[0]) {
     const requestId=++id;
     const response=await transport(rpcUrl,{method:'POST',redirect:'error',headers:{'content-type':'application/json'},
       body:JSON.stringify({jsonrpc:'2.0',id:requestId,method,params}),signal:AbortSignal.timeout(8000)});
@@ -105,33 +107,44 @@ export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now}) {
     if(json.jsonrpc!=='2.0'||json.id!==requestId||json.error||!Object.hasOwn(json,'result')) throw Error('rpc-rejected');
     return json.result;
   }
-  async function read(to,functionName,args,at) {
+  async function read(to,functionName,args,at,rpcUrl) {
     const data=encodeFunctionData({abi,functionName,args});
-    const result=await callRpc('eth_call',[{to,data},at]);
+    const result=await callRpc('eth_call',[{to,data},at],rpcUrl);
     if(!hexData(result,32))throw Error('rpc-contract-result');
     return decodeFunctionResult({abi,functionName,data:result});
   }
   async function snapshot() {
-    const block=await callRpc('eth_getBlockByNumber',['latest',false]);
-    if(!hexData(block?.hash,32))throw Error('rpc-block');
-    quantity(block.number);
-    const blockMs=Number(quantity(block.timestamp)*1000n);
-    if(!Number.isSafeInteger(blockMs))throw Error('rpc-clock');
-    const at=block.number;
-    const [cid,confirmed,pending,celo,token,allowance,code,sellDecimals,buyDecimals,feeController,feeBps,feeRecipient]=await Promise.all([
-      callRpc('eth_chainId'),callRpc('eth_getTransactionCount',[wallet,'latest']),callRpc('eth_getTransactionCount',[wallet,'pending']),
-      callRpc('eth_getBalance',[wallet,at]),read(sellToken,'balanceOf',[wallet],at),read(sellToken,'allowance',[wallet,reactor],at),
-      callRpc('eth_getCode',[wallet,at]),read(sellToken,'decimals',[],at),read(buyToken,'decimals',[],at),read(reactor,'feeController',[],at),
-      read(controller,'FEE_BPS',[],at),read(controller,'feeRecipient',[],at)
-    ]);
-    const nonce=quantity(confirmed);
-    const reread=await callRpc('eth_getBlockByNumber',[at,false]);
-    if(quantity(cid)!==chain||nonce!==quantity(pending)||nonce>BigInt(Number.MAX_SAFE_INTEGER)||code!=='0x'||
-      sellDecimals!==6||buyDecimals!==6||lc(feeController)!==lc(controller)||feeBps!==2n||lc(feeRecipient)===lc(viem.zeroAddress)||
-      reread?.hash!==block.hash) throw Error('chain-binding');
+    const heads=await Promise.all(rpcUrls.map(url=>callRpc('eth_getBlockByNumber',['latest',false],url)));
+    const heights=heads.map(head=>quantity(head?.number));
+    const low=heights[0]<heights[1]?heights[0]:heights[1];
+    if(heights.some(height=>height-low>1n))throw Error('rpc-head-disagreement');
+    const at='0x'+low.toString(16);
+    const views=await Promise.all(rpcUrls.map(async(url,index)=>{
+      const rpc=(method,params)=>callRpc(method,params,url);
+      const contract=(to,name,args=[])=>read(to,name,args,at,url);
+      const head=heads[index];
+      const block=await rpc('eth_getBlockByNumber',[at,false]);
+      if(!hexData(head.hash,32)||!hexData(block?.hash,32)||block.number!==at||
+        (head.number===at&&head.hash!==block.hash))throw Error('rpc-block');
+      const [cid,confirmed,pending,celo,token,allowance,code,sellDecimals,buyDecimals,feeController,feeBps,feeRecipient]=await Promise.all([
+        rpc('eth_chainId'),rpc('eth_getTransactionCount',[wallet,'latest']),rpc('eth_getTransactionCount',[wallet,'pending']),
+        rpc('eth_getBalance',[wallet,at]),contract(sellToken,'balanceOf',[wallet]),contract(sellToken,'allowance',[wallet,reactor]),
+        rpc('eth_getCode',[wallet,at]),contract(sellToken,'decimals'),contract(buyToken,'decimals'),contract(reactor,'feeController'),
+        contract(controller,'FEE_BPS'),contract(controller,'feeRecipient')
+      ]);
+      const reread=await rpc('eth_getBlockByNumber',[at,false]);
+      const nonce=quantity(confirmed),pendingNonce=quantity(pending);
+      if(quantity(cid)!==chain||nonce!==pendingNonce||nonce>BigInt(Number.MAX_SAFE_INTEGER)||code!=='0x'||
+        sellDecimals!==6||buyDecimals!==6||lc(feeController)!==lc(controller)||feeBps!==2n||
+        lc(feeRecipient)===lc(viem.zeroAddress)||reread?.hash!==block.hash||reread.timestamp!==block.timestamp)throw Error('chain-binding');
+      return {blockHash:block.hash,blockMs:Number(quantity(block.timestamp)*1000n),
+        nonce:Number(nonce),pendingNonce:Number(pendingNonce),celo:quantity(celo),token,allowance,feeRecipient:lc(feeRecipient)};
+    }));
+    const [view,crossCheck]=views;
+    if(Object.keys(view).some(key=>view[key]!==crossCheck[key]))throw Error('rpc-state-disagreement');
     const machine=now();
-    if(!Number.isSafeInteger(machine)||Math.abs(machine-blockMs)>clockDriftMs) throw Error('clock-skew');
-    return {kind:'live-read-only',at,blockHash:block.hash,machine,blockMs,nonce:Number(nonce),celo:quantity(celo),token,allowance,feeRecipient};
+    if(![machine,view.blockMs].every(Number.isSafeInteger)||Math.abs(machine-view.blockMs)>clockDriftMs)throw Error('clock-skew');
+    return {kind:'live-read-only',chainId:Number(chain),wallet,sellToken,reactor,at,machine,...view};
   }
   async function preview() {
     const begin=now();
@@ -142,14 +155,16 @@ export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now}) {
     const machine=now(), textile=Date.parse(response.headers.get('date')??'');
     if(!Number.isSafeInteger(textile)||!Number.isSafeInteger(machine)||machine<begin||
       Math.max(machine,textile)-Math.min(begin,textile)>clockDriftMs)throw Error('clock-skew');
-    return {kind:'live-read-only',...validatePreview(data),machine,textile,source:'http-date'};
+    return {kind:'live-read-only',...validatePreview(data),feeAmount:data.feeAmount,takerPays:data.takerPays,rateRay:data.rateRay,machine,textile,source:'http-date'};
   }
-  async function simulateSwap({transaction,gross,expiresAt,previewClock}) {
+  async function simulateSwap({transaction,calldataHash,gross,expiresAt,previewClock}) {
     const state=await snapshot();
     quoteWindow(expiresAt,{machine:state.machine,block:state.blockMs,textile:previewClock},now());
     if(typeof gross!=='bigint'||gross<=0n||gross>1000000n||state.allowance!==1000000n||state.token<gross||state.celo<900000000000000000n||
       transaction.chainId!==Number(chain)||lc(transaction.from)!==lc(wallet)||lc(transaction.to)!==lc(reactor)||
       transaction.nonce!==state.nonce||transaction.value!=='0x0'||!hexData(transaction.data))throw Error('simulation-precondition');
+    const computedHash=viem.keccak256(transaction.data);
+    if(computedHash!==calldataHash)throw Error('simulation-calldata-mismatch');
     const suffix=tags.toDataSuffix('celo_a320d50f98ec').slice(2).toLowerCase();
     const data=lc(transaction.data);
     if(!data.endsWith(suffix)||data.slice(0,-suffix.length).includes(lc(tags.ERC_8021_MARKER).slice(2)))
@@ -162,22 +177,38 @@ export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now}) {
     if(gas<=0n||price<=0n||gas*price>250000000000000000n)throw Error('gas-ceiling');
     // Execution estimate only. Future prompts remain subject to the owner's final Rabby review.
     return {kind:'live-read-only',gas,price,nonce:state.nonce,blockHash:state.blockHash,
-      executionEstimateWei:gas*price,allInVerified:false,calldataSha256:createHash('sha256').update(Buffer.from(call.data.slice(2),'hex')).digest('hex')};
+      executionEstimateWei:gas*price,allInVerified:false,calldataHash:computedHash};
   }
-  async function recordedTransaction(hash) {
+  async function recordedTransaction(hash,rpcUrl=rpcUrls[0]) {
+    const rpc=(method,params)=>callRpc(method,params,rpcUrl);
     if(!hexData(hash,32))throw Error('invalid-transaction-hash');
-    if(quantity(await callRpc('eth_chainId'))!==chain)throw Error('chain-binding');
+    if(quantity(await rpc('eth_chainId'))!==chain)throw Error('chain-binding');
     const [transaction,receipt]=await Promise.all([
-      callRpc('eth_getTransactionByHash',[hash]),callRpc('eth_getTransactionReceipt',[hash])
+      rpc('eth_getTransactionByHash',[hash]),rpc('eth_getTransactionReceipt',[hash])
     ]);
     if(!transaction||!receipt)return {kind:'live-read-only',status:'unresolved'};
     if(lc(transaction.hash)!==lc(hash)||lc(receipt.transactionHash)!==lc(hash)||
       !hexData(receipt.blockHash,32)||lc(transaction.blockHash)!==lc(receipt.blockHash)||
       quantity(transaction.blockNumber)!==quantity(receipt.blockNumber)) throw Error('receipt-binding');
-    const block=await callRpc('eth_getBlockByNumber',[receipt.blockNumber,false]);
+    const block=await rpc('eth_getBlockByNumber',[receipt.blockNumber,false]);
     if(!block||!hexData(block.hash,32)||lc(block.hash)!==lc(receipt.blockHash)||
       quantity(block.number)!==quantity(receipt.blockNumber)) return {kind:'live-read-only',status:'unresolved'};
-    return {kind:'live-read-only',status:'observed',transaction,receipt};
+    return {kind:'live-read-only',status:'observed',transaction,receipt,canonicalBlock:{hash:block.hash,number:block.number}};
+  }
+  async function crossRecordedTransaction(hash) {
+    const [primary,secondary]=await Promise.all(rpcUrls.map(url=>recordedTransaction(hash,url)));
+    if(primary.status!=='observed'||secondary.status!=='observed')return {kind:'live-read-only',status:'unresolved'};
+    const fields=['hash','chainId','from','to','nonce','value','input','gas','maxFeePerGas','type','feeCurrency','blockHash','blockNumber'];
+    const receiptFields=['status','blockHash','blockNumber','transactionHash','gasUsed','effectiveGasPrice'];
+    const logFields=['address','topics','data','removed','transactionHash','blockHash','blockNumber','logIndex'];
+    const same=(a,b,keys)=>keys.every(key=>JSON.stringify(a?.[key]??null)===JSON.stringify(b?.[key]??null));
+    if(!same(primary.transaction,secondary.transaction,fields)||!same(primary.receipt,secondary.receipt,receiptFields)||
+      !Array.isArray(primary.receipt.logs)||primary.receipt.logs.length!==secondary.receipt.logs?.length||
+      primary.receipt.logs.some((log,index)=>!same(log,secondary.receipt.logs[index],logFields)))throw Error('rpc-receipt-disagreement');
+    return primary;
+  }
+  function verifyRecordedSwap(observation,expected) {
+    return decodeRecordedSwap(observation,expected,{viem,tags});
   }
   async function textileStatus(rfqId,claimVault) {
     if(typeof rfqId!=='string'||!/^rfq_[A-Za-z0-9_-]{1,256}$/.test(rfqId))throw Error('invalid-rfq-id');
@@ -197,12 +228,17 @@ export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now}) {
       return {status:'filled',txHash:data.txHash,sellAmount,buyAmount,feeAmount};
     } catch {throw Error('textile-status-unverified');}
   }
+  async function reconcileClaimRetention(rfqId,vault) {
+    const result=await textileStatus(rfqId,vault);
+    if(['filled','failed','expired','no_quote'].includes(result.status))vault.expire(rfqId,result.status,now());
+    return result;
+  }
   function reconcileRecordedSwap(observation,expected,venue) {
     const decoded=decodeRecordedSwap(observation,expected,{viem,tags});
     if(venue?.status!=='filled'||lc(venue.txHash)!==lc(expected.hash)||venue.sellAmount!==decoded.debit||
       venue.buyAmount!==decoded.credit||venue.feeAmount!==amount(expected.feeAmount)) throw Error('textile-status-mismatch');
     return decoded;
   }
-  return Object.freeze({preview,snapshot,simulateSwap,recordedTransaction,textileStatus,reconcileRecordedSwap});
+  return Object.freeze({preview,snapshot,simulateSwap,recordedTransaction,crossRecordedTransaction,verifyRecordedSwap,textileStatus,reconcileClaimRetention,reconcileRecordedSwap});
 }
 

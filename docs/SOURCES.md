@@ -190,3 +190,11 @@ R0 checkpoint verification on December 2, 2026 WAT used the official Celo networ
 - D4 status probe correction (2026-12-04). [RFQ status](https://docs.textilecredit.com/api/v2/rfq.html#read-the-status), [authentication scopes](https://docs.textilecredit.com/api/v2/authentication.html#scopes) and [errors](https://docs.textilecredit.com/api/v2/errors.html) document the read-only status route, trades:read scope and expected error codes. The fixed RFQ identifier is synthetic and was never created by SewRelay.
 
 - Textile D5 keyless source review (2026-12-04). [Proof of control](https://docs.textilecredit.com/api/v2/authentication.html#proof-of-control) documents ProofOfFunds v2, the keyless takerProof envelope and per-RFQ claim tokens. [RFQ](https://docs.textilecredit.com/api/v2/rfq.html) documents the settlement reactor and partner-key attribution option. This does not establish acceptance of locally suffixed keyless Celo calldata. That compatibility must remain fail-closed pending evidence from the pinned deployed route.
+
+- Textile D7 (2026-12-04). [Authentication](https://docs.textilecredit.com/api/v2/authentication.html#proof-of-control), [RFQ](https://docs.textilecredit.com/api/v2/rfq.html), and [errors](https://docs.textilecredit.com/api/v2/errors.html) document the caller-bound keyless proof, claim token, request timeout and status contract. [Celo transaction fees](https://docs.celo.org/operate/specification/transaction-fees) documents zero configured L1/operator fee components. [ERC-8021](https://eips.ethereum.org/EIPS/eip-8021) describes the trailing calldata suffix. See docs/evidence/textile-d7-reactor-attribution.md for two corroborated public-chain examples and reproduction.
+
+### D10 injected wallet discovery (2026-12-04)
+
+- [Rabby integration](https://rabby.io/docs/integrating-rabby-wallet) documents the Rabby reverse-DNS identifier io.rabby and the EIP-6963 announce/request events.
+- [EIP-6963](https://eips.ethereum.org/EIPS/eip-6963) specifies provider name, rdns, and a UUIDv4 scoped to the provider session. Announced metadata is self-asserted. The helper displays metadata as text and does not load announced icons.
+- [EIP-1193](https://eips.ethereum.org/EIPS/eip-1193) documents the request method and the accountsChanged, chainChanged, and disconnect events. D10 uses these events to invalidate its in-memory selection.

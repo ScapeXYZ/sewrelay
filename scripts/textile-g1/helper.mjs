@@ -1,11 +1,14 @@
 import { createServer } from 'node:http';
+import { approvedTransport, terminalInterlock } from './terminal-authorization.mjs';
+import { claimVault } from './claim-vault.mjs';
 import { recordedPreview, validatePreview, readOnlyAdapters } from './read-only.mjs';
 import { clocksSafe, reviewPromptFee } from './lifecycle.mjs';
 import { bindQuoteEvidence, openHandoff } from './handoff.mjs';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { closeSync, fsyncSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { offlineKeylessG3, createKeylessRfqTransport } from './keyless-g3.mjs';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { closeSync, existsSync, fsyncSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, isAbsolute, join, relative } from 'node:path';
+import { basename, isAbsolute, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const tools = join(tmpdir(), 'sewrelay-r0-tools-34212af6a6b84c35bb3c00f8d2ea270f');
@@ -130,12 +133,7 @@ export function prepareApproval(account,cleanup=false) {
   const data=tagTransaction(approvalData(cleanup?0n:cap));
   return {type:'eip1559',chainId:chain,from:wallet,to:sell,value:'0x0',data,nonce};
 }
-export function review(s) {
-  const now=clocks(s);
-  const account=s.account;
-  const exactApproval=prepareApproval(account);
-  verifyApproval(s,{approval:exactApproval});
-  const response=s.response;
+function validateFirmQuote(response,preview,now) {
   if(response.http===429) throw new Stop('rate-limited');
   if(response.http===401||response.http===403) throw new Stop('authentication-failed');
   if(response.http===400&&response.body?.error?.details?.reason==='insufficient_funds') throw new Stop('insufficient-funds');
@@ -149,13 +147,11 @@ export function review(s) {
   const approval=d.transactions.approval;
   check(same(q.reactor,reactor),'reactor-mismatch');
   check(Array.isArray(q.orders)&&q.orders.length===1,'single-order-required');
-  check(account.chainId===chain&&same(account.wallet,wallet)&&same(account.sellToken,sell)&&same(account.buyToken,buy)&&same(account.reactor,reactor)&&
-    same(q.taker,wallet)&&same(q.reactor,reactor)&&!q.spender&&!d.spender&&d.attributionSuffix===undefined&&
+  check(same(q.taker,wallet)&&same(q.reactor,reactor)&&!q.spender&&!d.spender&&d.attributionSuffix===undefined&&
     tx?.chainId===chain&&same(tx.to,reactor)&&tx.value==='0'&&Object.keys(tx).length===4&&
     approval?.chainId===chain&&same(approval.to,sell)&&approval.value==='0'&&Object.keys(approval).length===4,'transaction-binding');
   const gross=atomic(q.takerPays,'quote-amount'),buyAmount=atomic(q.buyAmount,'quote-amount'),fee=atomic(q.feeAmount,'quote-amount');
   check(gross>0n&&gross<=cap&&atomic(q.sellAmount,'quote-amount')===cap&&buyAmount>0n&&fee>0n&&fee*100n<=gross-fee,'quote-amount');
-  const preview=s.preview;
   check(validatePreview(preview).sellAmount===String(cap),'quote-price');
   const ref=atomic(preview.buyAmount,'quote-price');
   atomic(q.rateRay,'quote-price');
@@ -165,17 +161,46 @@ export function review(s) {
   const digest=decodeSwap(tx.data,q,now);
   check(digest.gross===gross&&digest.received===buyAmount&&digest.fee===fee,'quote-amount');
   check(same(approval.data,approvalData(gross)),'transaction-binding');
-  const nonce=account.confirmedNonce;
-  const tagged=tagTransaction(tx.data);
-  const approvalGas=cost(s.gas.approval,'approval',exactApproval,nonce);
-  const swapNonce=nonce+1;
-  const matched=tags.fromDataSuffix(tagged);
-  check((matched?.codes??[]).join(',')===assigned&&Buffer.from(tagged.slice(2),'hex').toString('latin1').split(assigned).length===2,'attribution-mismatch');
-  const unsigned={type:'eip1559',chainId:chain,from:wallet,to:reactor,value:'0x0',data:tagged,nonce:swapNonce};
-  const plan={unsigned,approval:exactApproval,approvalCost:approvalGas.total,gross,buyAmount,fee,rateRay:q.rateRay,
-    proofHash:v.hashTypedData(proofs(s.clock.machine,s.proofNonce)),calldataHash:v.keccak256(tagged)};
-  return bindQuoteEvidence(plan,d.rfqId,expiry(q.expiresAt),expiry(q.latestOrderDeadline));
+  return {d,q,tagged:tagTransaction(tx.data),gross,buyAmount,fee};
 }
+function makeQuotePlan(response,preview,now,nonce) {
+  const {d,q,tagged,gross,buyAmount,fee}=validateFirmQuote(response,preview,now);
+  const unsigned={type:'eip1559',chainId:chain,from:wallet,to:reactor,value:'0x0',data:tagged,nonce};
+  return bindQuoteEvidence({unsigned,gross,buyAmount,fee,rateRay:q.rateRay,calldataHash:v.keccak256(tagged)},
+    d.rfqId,expiry(q.expiresAt),expiry(q.latestOrderDeadline));
+}
+export function review(s) {
+  const now=clocks(s);
+  const account=s.account;
+  check(same(account.buyToken,buy),'transaction-binding');
+  const approval=prepareApproval(account);
+  verifyApproval(s,{approval});
+  const plan=makeQuotePlan(s.response,s.preview,now,account.confirmedNonce+1);
+  return Object.assign(plan,{approval,approvalCost:cost(s.gas.approval,'approval',approval,account.confirmedNonce).total,
+    proofHash:v.hashTypedData(proofs(s.clock.machine,s.proofNonce))});
+}
+export function createOfflineKeylessG3(options) {
+  const route=Object.freeze({chainId:chain,sellToken:sell,buyToken:buy,sellAmount:String(cap),taker:wallet});
+  return offlineKeylessG3({...options,route,
+    transport:options.transport??(options.fetchResponse&&createKeylessRfqTransport(options.fetchResponse,route)),
+    storeClaim:options.storeClaim??(options.vault&&((id,claim,run,attempt)=>options.vault.putForRun(run,attempt,id,claim))),
+    loadClaim:options.loadClaim??(options.vault&&((run,attempt)=>{
+      if(!attempt)return undefined;
+      try{const entry=options.vault.getForRun(run,attempt);return entry?{...entry,run,attempt}:undefined;}catch{return undefined;}
+    })),
+    reconcileStatus:options.reconcileStatus??(options.vault&&options.statusAdapter&&((entry,{retain=false}={})=>{
+      const scope={get:()=>entry.claim,expire:(_id,status,now)=>options.vault.expireForRun(entry.run,entry.attempt,status,now)};
+      return retain?options.statusAdapter.textileStatus(entry.id,scope):options.statusAdapter.reconcileClaimRetention(entry.id,scope);
+    })),
+    transactionDigest:tx=>v.keccak256(v.stringToHex(JSON.stringify(tx))),
+    digestCalldata:v.keccak256,digestProof:v.hashTypedData,
+    recoverSigner:options.recoverSigner??v.recoverTypedDataAddress,
+    proofs,
+    approvalData:nonce=>({from:wallet,to:sell,reactor,value:'0x0',data:tagTransaction(approvalData(cap)),nonce}),
+    quotePlan:(response,preview,clock,nonce)=>makeQuotePlan(response,preview,clocks({clock}),nonce)
+  });
+}
+
 function verifyApproval(s,plan) {
     const a=s.approvalReceipt;
     check(a?.confirmed===true&&a.transaction?.chainId===chain&&same(a.transaction.from,wallet)&&same(a.transaction.to,sell)&&
@@ -314,16 +339,22 @@ for(const button of document.querySelectorAll('button[data-step]')){
     else await show();
   });
 }
-document.querySelector('#wallet').addEventListener('click',async()=>{
-  try {
-    const p=window.rabby??window.ethereum;
-    if(!p?.request) throw Error();
-    const chain=await p.request({method:'eth_chainId'});
-    const accounts=await p.request({method:'eth_accounts'});
-    document.querySelector('#connection').textContent=chain==='0xa4ec' && accounts.some(a=>a.toLowerCase()==='0xfb156464412d4fb0b87802c9cfdb5833dd7c648d')?'Configured Celo account detected.':'Configured Celo account not detected.';
-  } catch {document.querySelector('#connection').textContent='Wallet unavailable.';}
-});
 show();`;
+const ownerBrowser=readFileSync(new URL('./owner-wallet.mjs',import.meta.url),'utf8');
+const walletPage='<section aria-label="Wallet discovery"><h2>Choose a wallet</h2><p>Announced metadata is not proof of identity.</p><div id="wallet-providers"></div><button type="button" id="wallet-connect" disabled>Connect</button><p>Connect gives this helper permission to see your address.</p><p id="connection" aria-live="polite"></p></section>';
+const ownerPage=`<form id="owner-gates"><h2>Keyless owner controls</h2>
+<label>Type REVIEW, gate and run ID <input name="owner-confirmation" autocomplete="off"></label>
+<input name="owner-revision" type="hidden" value="0">
+<button type="button" data-owner-action="status">Read status</button>
+<button type="button" data-owner-action="prepare">Review proof</button>
+<time id="proof-time"></time><pre id="terminal-command"></pre><pre id="displayed-transaction"></pre><pre id="typed-proof"></pre>
+<button type="button" data-owner-action="sign">Sign the displayed proof</button>
+<button type="button" data-owner-action="expire">Check expired quote</button>
+<label>Fee in wei <input name="fee-wei" inputmode="numeric"></label>
+<label>Redacted fee evidence SHA-256 <input name="fee-proof"></label>
+<label><input type="checkbox" name="fee-confirmed"> I reviewed the fee ceiling</label>
+<button type="button" data-owner-action="approvalPreview">Review approval</button><button type="button" data-owner-action="approve">Open approval</button><button type="button" data-owner-action="swapPreview">Review swap transaction</button><button type="button" data-owner-action="swap">Open swap</button>
+<output id="owner-result" aria-live="polite"></output></form>`;
 const evidenceReasons=new Set('clock-skew expiry proof-input quote-expiry unsupported-calldata existing-attribution order-binding simulation-failed gas-ceiling attribution-mismatch rate-limited authentication-failed insufficient-funds venue-unavailable no-quote quote-shape transaction-binding quote-amount quote-price unsafe-allowance nonce-mismatch unknown-broadcast receipt-mismatch status-mismatch invalid-fixture reactor-mismatch single-order-required'.split(' '));
 export function validateEvidence(record) {
   const extras={ 'review-intent':[], 'reconcile-intent':[], reviewed:['calldataHash','proofHash',...(record.rateRay===undefined?[]:['rateRay'])],
@@ -363,20 +394,47 @@ function openJournal(root) {
   };
 }
 const liveActions=new Set(['proof','firm','approve','broadcast','payment','cleanup','sign']);
-export async function start({root=mkdtempSync(join(tmpdir(),'sewrelay-g1-')),sample,mode='synthetic-fixture',adapters,handoffReview=false}={}) {
-  check(['synthetic-fixture','live-read-only'].includes(mode),'invalid-mode');
+const liveStartup=Symbol('live-owner-cli');
+export async function startLiveOwner(args,{terminal,transport,vault,recoverSigner,now}={}) {
+  check(Array.isArray(args)&&args.length===2&&args[0]==='--live-owner'&&isAbsolute(args[1]),'live-cli-flag-required');
+  const ownerTerminal=terminal??terminalInterlock();
+  const root=realpathSync(args[1]);
+  const checkout=realpathSync(new URL('../..',import.meta.url));
+  const relation=relative(checkout,root);
+  check(!existsSync(join(checkout,'.git'))||relation==='..'||relation.startsWith('..'+sep)||isAbsolute(relation),'private-state-directory-required');
+  const slot=createHash('sha256').update(root.toLowerCase()).digest('hex').slice(0,32);
+  const privateVault=vault??claimVault(join(tmpdir(),'sewrelay-g1-vault-'+slot),{initialize:true});
+  const send=approvedTransport(transport);
+  const readers=createReadOnlyAdapters({transport:send,...(now?{now}:{})});
+  const flow=createOfflineKeylessG3({root,vault:privateVault,statusAdapter:readers,fetchResponse:send,exposeSwap:true,
+    authorizeTerminal:binding=>ownerTerminal.consume(binding),readSnapshot:readers.snapshot,
+    readRecorded:readers.crossRecordedTransaction,verifySwapReceipt:readers.verifyRecordedSwap,simulateSwap:readers.simulateSwap,
+    recoverSigner,verificationNow:now,
+    chainObservation:async hash=>{
+      const [receipt,snapshot,preview]=await Promise.all([readers.crossRecordedTransaction(hash),readers.snapshot(),readers.preview()]);
+      const machine=Math.max(preview.machine,snapshot.machine);
+      return {receipt,snapshot,preview:{...preview,at:preview.machine},
+        clock:{machine,block:snapshot.blockMs,textile:preview.textile}};
+    }});
+  const app=await start({root,mode:'live-owner',ownerFlow:flow,startup:liveStartup});
+  return {...app,terminal:ownerTerminal};
+}
+export async function start({root=mkdtempSync(join(tmpdir(),'sewrelay-g1-')),sample,mode='synthetic-fixture',adapters,handoffReview=false,ownerDryRun=false,ownerFlow,startup}={}) {
+  check(['synthetic-fixture','live-read-only','live-owner'].includes(mode),'invalid-mode');
   check(handoffReview===false||handoffReview===true&&mode==='live-read-only','mode-conflict');
   if(mode==='synthetic-fixture') sample??=fixture();
   else {
     check(!sample,'mode-conflict');
     adapters??=createReadOnlyAdapters();
   }
-  const journal=openJournal(root);
+  const journal=mode==='live-owner'?null:openJournal(root);
   const handoff=handoffReview?openHandoff(root):null;
+  check(mode==='live-owner'?startup===liveStartup&&ownerFlow:!ownerFlow||ownerDryRun===true&&mode==='synthetic-fixture','mode-conflict');
   const token=randomBytes(32).toString('hex');
   let origin,plan;
   // Review and reconciliation advance one logical revision each. Intent files are internal.
   const state=()=>{
+    if(mode==='live-owner')return {mode,phase:ownerFlow.state.phase,revision:ownerFlow.state.revision,runId:ownerFlow.state.runId};
     if(mode==='live-read-only') return {phase:'read-only',revision:0,mode,live:'locked',
       ...(handoff?{handoff:handoff.state}:{})};
     const {phase,revision,...evidence}=journal.state;
@@ -387,7 +445,7 @@ export async function start({root=mkdtempSync(join(tmpdir(),'sewrelay-g1-')),sam
   const server=createServer(async(req,res)=>{
     const headers={'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer',
       'content-security-policy':"default-src 'none'; script-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"};
-    function json(status,body){res.writeHead(status,{...headers,'content-type':'application/json'});res.end(JSON.stringify(body));}
+    function json(status,body){const payload=JSON.stringify(body);res.writeHead(status,{...headers,'content-type':'application/json'});res.end(payload);}
     const supplied=req.headers['x-sewrelay-session'];
     const authenticated=typeof supplied==='string'&&/^[0-9a-f]{64}$/.test(supplied)&&
       timingSafeEqual(Buffer.from(token),Buffer.from(supplied));
@@ -395,22 +453,75 @@ export async function start({root=mkdtempSync(join(tmpdir(),'sewrelay-g1-')),sam
       if(req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!==new URL(origin).host||
         (req.headers.origin!==undefined&&req.headers.origin!==origin)) return json(403,{error:'local-request-required'});
       if(req.method==='GET'&&req.url==='/state') return authenticated?json(200,state()):json(403,{error:'local-request-required'});
+      if(req.method==='GET'&&req.url==='/owner.js') {
+        res.writeHead(200,{...headers,'content-type':'text/javascript'});
+        return res.end(ownerBrowser+`
+const session=document.querySelector('meta[name=session]').content;
+const live= ${JSON.stringify(mode==='live-owner')};
+const discovery=bindWalletDiscovery(document,window);
+if(document.querySelector('#owner-gates'))bindOwnerPage(document,discovery.wallet,async(action,input)=>{
+  const response=await fetch('/owner-action',{method:'POST',headers:{'content-type':'application/json','x-sewrelay-session':session},
+    body:JSON.stringify({action,...input})});
+  if(!response.ok)throw Error('owner-action-stopped');
+  return response.json();
+},{live});
+`);
+      }
       if(req.method==='GET'&&req.url==='/ui.js') {
         res.writeHead(200,{...headers,'content-type':'text/javascript'});return res.end(browser);
       }
       if(req.method==='GET'&&req.url==='/') {
         res.writeHead(200,{...headers,'content-type':'text/html; charset=utf-8'});
         const reviewControls=handoff?'<section><h2>Handoff review</h2><p>Type REVIEW followed by the gate and run ID shown below. This records review intent only.</p><label for="gate">Gate</label> <select id="gate"><option>G2</option><option>G3</option><option>G4</option><option>G5</option><option>G6</option></select> <label for="confirmation">Confirmation</label> <input id="confirmation" autocomplete="off"> <button id="handoff-review">Record review</button></section>':'';
-        return res.end('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="session" content="'+token+'"><title>SewRelay Textile G1</title><main><h1>SewRelay Textile G1</h1><p>'+ (mode==='live-read-only'?'Read-only chain and indicative preview. Live wallet actions are locked.':'Synthetic fixture only. Live wallet actions are locked.') +'</p><button id="wallet">Check connected wallet</button><p id="connection"></p>'+(mode==='live-read-only'?'<button data-step="inspect">Check chain and preview</button>':'<button data-step="review">Review fixture</button> <button data-step="reconcile">Reconcile fixture</button>')+reviewControls+'<pre aria-live="polite"></pre></main><script src="/ui.js"></script></html>');
+        return res.end('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="session" content="'+token+'"><title>SewRelay Textile G1</title><main><h1>SewRelay Textile G1</h1><p>'+ (mode==='live-owner'?'Live owner mode. Each wallet stage requires terminal authorization.':mode==='live-read-only'?'Read-only chain and indicative preview. Live wallet actions are locked.':'Synthetic fixture only. Live wallet actions are locked.') +'</p>'+walletPage+(mode==='live-owner'?'':mode==='live-read-only'?'<button data-step="inspect">Check chain and preview</button>':'<button data-step="review">Review fixture</button> <button data-step="reconcile">Reconcile fixture</button>')+reviewControls+(ownerFlow?ownerPage:'')+'<pre aria-live="polite"></pre></main><script src="/ui.js"></script>'+'<script type="module" src="/owner.js"></script></html>');
       }
-      if(req.method!=='POST'||!['/step','/handoff'].includes(req.url)) return json(404,{error:'not-found'});
+      if(req.method!=='POST'||!['/step','/handoff','/owner-action'].includes(req.url)) return json(404,{error:'not-found'});
       if(req.headers.origin!==origin||!authenticated) return json(403,{error:'local-request-required'});
+      if(req.url==='/owner-action'&&!ownerFlow)return json(423,{error:'live-locked'});
       if(req.url==='/handoff'&&!handoff) return json(423,{error:'live-locked'});
       if(req.headers['content-type']!=='application/json') return json(400,{error:'invalid-request'});
       const chunks=[];let size=0;
       for await (const chunk of req) {size+=chunk.length;if(size>1024)return json(413,{error:'invalid-request'});chunks.push(chunk);}
       let input;
       try {input=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{return json(400,{error:'invalid-request'});}
+      if(req.url==='/owner-action'){
+        const live=mode==='live-owner';
+        const keys={status:'action',prepare:'action,confirmation,revision',request:'action,confirmation,digest,nonce,revision,signature',
+          swap:live?'action,confirmation,digest,prompt,revision':'action,confirmation,prompt,revision',swapHash:'action,confirmation,hash,revision',
+          ...(live?{approvalPreview:'action,confirmation,revision',approve:'action,confirmation,digest,prompt,revision',
+            approvalHash:'action,confirmation,hash,revision',expire:'action,confirmation,revision',swapPreview:'action,confirmation,revision',permit:'action,confirmation,digest,revision'}:{})};
+        const {action,...fields}=input??{};
+        if(!Object.hasOwn(keys,action)||Object.keys(input).sort().join(',')!==keys[action])
+          return json(400,{error:'invalid-request'});
+        try {
+          let summary,proof,transaction,authorization;
+          if(action==='approvalPreview'||action==='swapPreview'){
+            const preview=await (action==='approvalPreview'?ownerFlow.prepareApproval(fields):ownerFlow.previewSwap(fields));
+            ({transaction,authorization}=preview);summary={status:'transaction-preview'};
+          }
+          if(action==='approve')({transaction,...summary}=await ownerFlow.approve(fields));
+          if(action==='approvalHash')summary=await ownerFlow.recordApprovalHash(fields);
+          if(action==='permit')summary=await ownerFlow.permitProof(fields);
+          if(action==='expire')summary={status:'retry-wait',retryAt:await ownerFlow.scheduleExpiry(fields)};
+          if(action==='status')summary=await ownerFlow.status();
+          if(action==='prepare'){
+            const typed=await ownerFlow.prepareProof(fields);
+            const wire=JSON.stringify({...typed,types:{EIP712Domain:[
+              {name:'name',type:'string'},{name:'version',type:'string'},{name:'chainId',type:'uint256'}],...typed.types}});
+            proof={wire,digest:ownerFlow.proofDigest(JSON.parse(wire)),nonce:typed.message.nonce};
+            summary={status:'proof-ready',issuedAtUtc:new Date(typed.message.issuedAt).toISOString()};
+            if(live)authorization={gate:'G3',runId:ownerFlow.state.runId,revision:ownerFlow.state.revision,digest:proof.digest};
+          }
+          if(action==='request')summary=await ownerFlow.request(fields);
+          if(action==='swap'){
+            const result=await ownerFlow.reviewSwap(fields);
+            ({transaction,...summary}=result);
+          }
+          if(action==='swapHash')summary=await ownerFlow.recordSwapHash(fields);
+          return json(200,{runId:ownerFlow.state.runId,revision:ownerFlow.state.revision,
+            summary:{runId:ownerFlow.state.runId,...summary},...(proof?{proof}:{}),...(transaction?{transaction}:{}),...(authorization?{authorization}:{})});
+        }catch{return json(409,{error:'owner-action-stopped'});}
+      }
       if(req.url==='/handoff'){
         if(!input||Object.keys(input).sort().join(',')!=='confirmation,gate,revision'||
           typeof input.confirmation!=='string'||typeof input.gate!=='string'||!Number.isSafeInteger(input.revision))
@@ -420,7 +531,7 @@ export async function start({root=mkdtempSync(join(tmpdir(),'sewrelay-g1-')),sam
         return json(200,state());
       }
       if(!input||Object.keys(input).sort().join(',')!=='action,revision'||typeof input.action!=='string'||!Number.isSafeInteger(input.revision)) return json(400,{error:'invalid-request'});
-      if(liveActions.has(input.action)) return json(423,{error:'live-locked'});
+      if(mode==='live-owner'||liveActions.has(input.action)) return json(423,{error:'live-locked'});
       if(mode==='live-read-only') {
         if(input.action!=='inspect'||input.revision!==0) return json(409,{error:'mode-conflict'});
         const [account,preview]=await Promise.all([adapters.snapshot(),adapters.preview()]);
@@ -456,10 +567,16 @@ export async function start({root=mkdtempSync(join(tmpdir(),'sewrelay-g1-')),sam
 }
 if(process.argv[1]&&pathToFileURL(realpathSync(process.argv[1])).href===import.meta.url){
   const args=process.argv.slice(2);
+  if(args[0]==='--live-owner'){
+    const server=await startLiveOwner(args);
+    process.stdout.write('Live owner: '+server.url+'\nPrivate state: '+server.root+'\n');
+    try{await server.terminal.run();}finally{await server.close();}
+  }else{
   const handoffReview=args[0]==='--handoff-review'&&args.length<=2;
   const mode=handoffReview||args.length===1&&args[0]==='--read-only'?'live-read-only':'synthetic-fixture';
   if(mode==='synthetic-fixture'&&args.length!==0&&!(args.length===2&&args[0]==='--resume')) throw Error('Use --read-only, --handoff-review, or --resume with a state directory.');
   const server=await start({root:args[1],mode,handoffReview});
   process.stdout.write(mode+': '+server.url+'\nRedacted state: '+server.root+'\n');
+  }
 }
 

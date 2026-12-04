@@ -194,3 +194,64 @@ https://fx-docs.textilecredit.com/api/v2/authentication.html
 https://fx-docs.textilecredit.com/api/v2/rfq.html
 https://fx-docs.textilecredit.com/api/v2/errors.html
 https://docs.celo.org/operate/specification/transaction-fees
+
+## D6 offline keyless G2/G3 wiring
+
+The offline factory in scripts/textile-g1/helper.mjs calls keyless-g3.mjs only with explicitly supplied test adapters. It is absent from the browser and CLI routes. The separate keyless-offline journal cannot advance a live handoff. G2 compares the successful canonical approval transaction with the exact tagged approval and checks a fresh, chain-bound allowance. G3 binds ProofOfFunds v2 to the run and revision, locally recovers the signer, consumes the challenge once, and persists the request intent before calling its stub. Validation uses the pinned reactor, decoded order deadlines and reviewed preview bounds. A claim goes to the private storage adapter only. Rejections with unknown outcomes, unverifiable deadlines, or storage errors never replay automatically. One documented stale-proof recovery is available within the three-intent maximum.
+
+The swap plan and read-only simulation use 0x-prefixed Keccak-256 over the tagged calldata bytes. The simulation adapter requires the expected digest and uses the same bytes for eth_call and eth_estimateGas. This change does not wire the G4 prompt.
+
+G1 still requires independent source acceptance and evidence that the pinned deployed route accepts local suffix insertion on keyless calldata. The offline adapters provide no live dispatch, signature prompt, approval or reconciliation route. G2–G6 remain separately locked.
+
+## D7 keyless verification
+
+The read-only snapshot independently queries PublicNode and Forno. It accepts at most one block of head skew and requires the same canonical hash and timestamp at the common height, consistent balances and reactor allowance, and matching confirmed and pending nonces. These observations confer no dispatch permission.
+
+The local RFQ adapter emits only the pinned keyless request and documented proof fields. It has no default transport from the owner browser. The private vault retains unresolved claims and deletes failed or expired claims after a further 24 hours on a subsequent validated status read. No background network or deletion job is started. The separate G4 offline review records one intent only after simulation binding, a fresh post-simulation expiry and allowance check, and owner fee review. The 0.05/0.25/0.05/0.05 CELO stage limits and 0.40 CELO total still apply.
+
+Two historical successful direct reactor calls establish on-chain suffix compatibility. The SDK decode does not establish organizer credit or the historical callers' Textile authentication mode. See docs/evidence/textile-d7-reactor-attribution.md.
+
+G1 remains open. The current browser is review-only. It has no production typed-data signing or transaction prompt and no production dispatch route. Unsigned firm requests remain blocked: Textile documents IP/session-bound proof grants, but this path has no venue-verified observation that proves the same caller context. A local run ID does not satisfy that boundary. G2–G6 remain separately locked.
+
+## D8 owner-interface dry run
+
+The owner page is enabled only when start receives the explicit ownerDryRun flag and a fixture coordinator in synthetic-fixture mode. It uses a stub wallet and local RFQ transport. Unactivated owner actions return HTTP 423. The browser mode supports the same sitting sequence with separate REVIEW G3 and REVIEW G4 run confirmations. It does not connect Rabby or activate live production routes.
+
+Review proof displays the exact serialized EIP-712 fields and issuedAt in UTC. Sign passes the displayed JSON directly to eth_signTypedData_v4 after verifying the active owner account and Celo chain. The server checks the same typed-data digest and locally recovers the signer. Start the proof review immediately before signing, aim to dispatch within 30 seconds, and stop after 40 seconds. The dispatch also rechecks clock drift. A prompt consumes a durable slot before typed data is delivered. There are three prompt slots and three firm requests per run. A documented stale or required proof 401 allows one fresh-proof recovery. An invalid or replayed proof holds the run. There is no unsigned-first path.
+
+The quote claim and RFQ ID are DPAPI-encrypted by run and attempt before chain observations or quote validation. Status recovery uses the private association without returning the ID or token. Pending RFQs with no persisted response count toward the cap, record a minimum five-minute hold, and never auto-resend. A stored G4 hash supports status reads only. The quote calldata is not restored for a new swap prompt after restart.
+
+G4 requires a fresh dual-RPC-capable snapshot through the fixture adapter, exact simulation and a post-simulation recheck before returning the stub wallet transaction. The fee review is a manual attestation subject to the approved stage and aggregate ceilings. A real Rabby prompt and finalized swap settlement still require separately approved live wiring and verification.
+
+## D9 live-owner mode
+
+Only the owner launches live-owner mode from their own terminal. Codex and ChatGPT never launch it. Use Node 24 and the existing pinned tooling. After independent acceptance, the owner may create a private state directory outside the checkout and start:
+
+```powershell
+Set-Location -LiteralPath 'C:\dev\sewrelay'
+$state = Join-Path $env:LOCALAPPDATA 'SewRelay\textile-live-owner'
+New-Item -ItemType Directory -Path $state -Force | Out-Null
+node .\scripts\textile-g1\helper.mjs --live-owner $state
+```
+
+Use the same state directory on restart. Open the printed loopback URL. Read status to obtain the current run ID, then type REVIEW G2, G3 or G4 followed by that run ID in the page. Review the exact transaction or typed proof. Type its displayed AUTHORIZE command in the terminal, then type the fresh CONFIRM challenge. Authorization expires after 120 seconds and is consumed once. For G3, aim to dispatch within 30 seconds of the displayed issuedAt and stop after 40 seconds. Approve only the actual Rabby prompt, for the expected account on Celo mainnet. Compare its final fee with the applicable ceiling and reject any discrepancy before signing.
+
+Threat model: The terminal interlock protects against accidental automation. It does not prove human presence against malicious same-user processes. The actual Rabby approval remains the owner confirmation control. The HTTP endpoints cannot create an authorization. Only argv enables the live owner server. Outbound HTTPS is limited to the fixed Textile API and the two pinned Celo RPC origins, with redirects refused. This does not confer permission to operate the wallet.
+
+Verify G2 with Read status before G3. After G4, Read status verifies canonical receipt, exact calldata, the single assigned suffix, exact USDt and cNGN Transfer amounts, and Textile filled status. If Textile status is unavailable, the receipt remains separately verified and Textile status requires a later manual check. Never resend a recorded hash or a transaction whose outcome is unknown. The journal records gas limit, maxFeePerGas and stage ceiling, and reports a deviation without advancing. The fee ceiling is an owner review control, and the post-broadcast check may detect a wallet change only after the fact.
+
+The stub suite uses the actual --live-owner startup path with test adapters. It does not prove live Rabby behavior or enable the later payment and cleanup gates. Press Ctrl+C or enter EXIT to stop this helper.
+
+### D9 durable G4 completion
+
+The journal writes G4 intent before wallet handoff and the transaction hash immediately after the wallet reports it. Only after canonical success, exact Transfers and assigned attribution have been verified does the helper publish a terminal G4 completion. The record includes the run, hash, block, amounts, actual gas fields, attribution code, Textile status and UTC verification time. If the Textile status is unavailable the record says not read. Review Textile settlement separately in that case. A mismatching filled status remains held.
+
+The completion is staged and fsynced, then published without replacing any existing journal revision. Use a local NTFS state directory. A crash before publication leaves the hash available for reconciliation and any staged record is ignored. After publication, status reads the completion from the journal without relying on new RPC or Textile observations. G3 and G4 cannot execute again for that run.
+
+For the separate owner-only observe check, start the helper with `node .\scripts\textile-g1\helper.mjs --read-only`. Open its printed loopback URL and click **Check chain and preview**. Expect live-read-only mode, a confirmed nonce, clock spread, indicative preview amount, and live locked. A stale clock, divergent RPC state, or unavailable preview must fail closed. This path only reads the paired RPC observations and public indicative preview. It never opens a wallet prompt or sends a firm RFQ or transaction.
+
+### D10 read-only wallet discovery before G2
+
+Start with `node .\scripts\textile-g1\helper.mjs --read-only` and open the printed loopback page. Select a wallet explicitly even if only one is listed. Rabby documents rdns io.rabby. Announced name, rdns and per-session UUID are self-reported. Confirm the intended extension yourself. If there are no EIP-6963 announcements, select window.ethereum only if you recognize it as your intended wallet. The page labels this legacy discovery, less certain.
+
+Verify the displayed account is 0xfb156464412d4FB0b87802c9cfDb5833dd7C648d on Celo mainnet 42220. If the address is not shared, Connect requests permission for this helper to see your address. It never switches or adds a chain. If Connect changes the exposed accounts, or the provider changes accounts, chain, or disconnects, select the wallet again. Reloading clears the selection. Live mode uses the same explicit selection and rechecks the selected account and chain immediately before each authorized wallet prompt.

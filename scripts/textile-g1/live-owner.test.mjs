@@ -1,0 +1,464 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { setImmediate as tick } from 'node:timers/promises';
+import { start, startLiveOwner, fixture } from './helper.mjs';
+import { approvedTransport, terminalInterlock } from './terminal-authorization.mjs';
+import { sendReviewedSwap, signDisplayedProof } from './owner-wallet.mjs';
+
+const sdk=join(tmpdir(),'sewrelay-r0-tools-34212af6a6b84c35bb3c00f8d2ea270f','node_modules','viem');
+const viem=await import(pathToFileURL(join(sdk,JSON.parse(readFileSync(join(sdk,'package.json'))).module)));
+const digest='0x'+'12'.repeat(32),approval='0x'+'01'.repeat(32),swap='0x'+'02'.repeat(32);
+const blockHash='0x'+'03'.repeat(32);
+const signature='0x'+'66'.repeat(65);
+const controller='0x356f4FBe18893997D2F893AE8860eD6060b4521d';
+const word=value=>'0x'+(typeof value==='string'?value.slice(2):value.toString(16)).padStart(64,'0');
+
+function terminalHarness(){
+  let answer,question,time=1000;
+  const terminal=terminalInterlock({input:{isTTY:true},output:{isTTY:true,write(){}},now:()=>time,
+    readline:()=>({question(prompt){question=prompt;return new Promise(resolve=>{answer=resolve;});},close(){}})});
+  const running=terminal.run();
+  async function reply(value){
+    while(!answer)await tick();
+    const callback=answer,prompt=question;
+    answer=null;callback(typeof value==='function'?value(prompt):value);
+    await tick();
+  }
+  async function grant(binding,{wrong=false}={}){
+    await reply('AUTHORIZE '+[binding.gate,binding.runId,binding.revision,binding.digest].join(' '));
+    await reply(prompt=>wrong?'CONFIRM wrong':prompt.substring('Type '.length,prompt.length-2));
+  }
+  return {terminal,grant,advance:ms=>{time+=ms;},close:async()=>{await reply('EXIT');await running;}};
+}
+
+test('terminal interlock rejects non-TTY streams, wrong challenges, expiry, changed binding and reuse',async t=>{
+  for(const [stdin,stdout] of [[false,true],[true,false],[false,false]])
+    assert.throws(()=>terminalInterlock({input:{isTTY:stdin},output:{isTTY:stdout}}),/interactive-terminal-required/);
+  const operator=terminalHarness();t.after(operator.close);
+  const binding={gate:'G3',runId:'11111111-1111-4111-8111-111111111111',revision:4,digest};
+  await operator.grant(binding,{wrong:true});
+  assert.throws(()=>operator.terminal.consume(binding),/terminal-authorization/);
+  await operator.grant(binding);
+  assert.throws(()=>operator.terminal.consume({...binding,digest:blockHash}),/terminal-authorization/);
+  assert.throws(()=>operator.terminal.consume({...binding,revision:5}),/terminal-authorization/);
+  operator.terminal.consume(binding);
+  assert.throws(()=>operator.terminal.consume(binding),/terminal-authorization/);
+  await operator.grant(binding);
+  operator.advance(120001);
+  assert.throws(()=>operator.terminal.consume(binding),/terminal-authorization/);
+});
+
+test('outbound allowlist refuses alternate origins and redirects before further dispatch',async()=>{
+  let dispatched=0;
+  const send=approvedTransport(async()=>{dispatched++;return Response.redirect('https://example.invalid');});
+  for(const url of ['https://api.textilecredit.com.example.invalid/v2/rfq/request','http://api.textilecredit.com/v2/rfq/request',
+    'https://user@api.textilecredit.com/v2/rfq/request','https://forno.celo.org:8443/'])
+    await assert.rejects(send(url,{redirect:'error'}),/outbound-target-refused/);
+  await assert.rejects(send('https://api.textilecredit.com/v2/rfq/request',{redirect:'follow'}),/outbound-target-refused/);
+  assert.equal(dispatched,0);
+  await assert.rejects(send('https://api.textilecredit.com/v2/rfq/request',{redirect:'error'}),/outbound-redirect-refused/);
+  assert.equal(dispatched,1);
+});
+
+async function harness(t,variant='baseline'){
+  const f=fixture(variant);
+  if(variant==='multiple')f.response.body.data.quote.orders.push(f.response.body.data.quote.orders[0]);
+  if(variant==='reactor')f.response.body.data.quote.reactor=f.account.sellToken;
+  const root=mkdtempSync(join(tmpdir(),'sewrelay-live-owner-'));
+  const operator=terminalHarness();t.after(operator.close);
+  const quoteRequests=[];
+  const hosts=new Set();
+  const transactions=new Map();
+  const receipts=new Map();
+  const claims=new Map();
+  const calls=[];
+  let quoteError=null;
+  let simulateRevert=false,interruptClaim=false,dropResponse=false;
+  let nonce=2;
+  let allowance=0n;
+  let when=f.clock.machine,refuseObservations=false,blockCompletionWrite=false,refuseTextileStatus=false,readCount=0;
+  let maxFee='0x174876e800';
+  const {wallet,sellToken,buyToken,reactor}=f.account;
+  const block=()=>({number:'0x10',hash:blockHash,timestamp:'0x'+Math.floor(when/1000).toString(16)});
+  const chainId='0xa4ec';
+  const server=createServer(async(req,res)=>{
+    try{
+      const buffers=[];
+      for await (const part of req)buffers.push(part);
+      const payload=Buffer.concat(buffers).toString();
+      const source=req.headers['x-fixture-host'];
+      hosts.add(source);
+      res.setHeader('content-type','application/json');
+      res.setHeader('date',new Date(when).toUTCString());
+      if(source==='api.textilecredit.com'){
+        if(req.url==='/v2/rfq/preview'){
+          const {at,...data}=f.preview;
+          res.end(JSON.stringify({data:{...data,status:'preview'}}));return;
+        }
+        if(req.url==='/v2/rfq/request'){
+          assert.equal(req.headers.authorization,undefined);
+          quoteRequests.push(JSON.parse(payload));
+          if(dropResponse){res.destroy();return;}
+          const response=quoteError??f.response;
+          quoteError=null;res.statusCode=response.http;res.end(JSON.stringify(response.body));return;
+        }
+        assert.equal(req.url,'/v2/rfq/rfq_fixture_only');
+        readCount++;
+        if(refuseTextileStatus){res.statusCode=500;res.end('{}');return;}
+        if(blockCompletionWrite){
+          const dir=join(root,'keyless-live');
+          const next=readdirSync(dir).filter(name=>/^\d+\.json$/.test(name)).length+1;
+          mkdirSync(join(dir,String(next).padStart(6,'0')+'.json'));
+        }
+        assert.equal(req.headers['x-rfq-claim'],f.response.body.data.claimToken);
+        const status=transactions.has(swap)?'filled':'quoted';
+        res.end(JSON.stringify({data:{...f.status.data,status,txHash:swap}}));return;
+      }
+      readCount++;
+      if(refuseObservations){res.statusCode=500;res.end('{}');return;}
+      const {method,params,id}=JSON.parse(payload);
+      let result;
+      switch(method){
+        case 'eth_getBlockByNumber':result=block();break;
+        case 'eth_chainId':result=chainId;break;
+        case 'eth_getTransactionCount':result='0x'+nonce.toString(16);break;
+        case 'eth_getBalance':result='0xde0b6b3a7640000';break;
+        case 'eth_getCode':result='0x';break;
+        case 'eth_gasPrice':result='0x174876e800';break;
+        case 'eth_estimateGas':result='0x1d4c0';break;
+        case 'eth_getTransactionByHash':result=transactions.get(params[0])??null;break;
+        case 'eth_getTransactionReceipt':result=receipts.get(params[0])??null;break;
+        case 'eth_call':{
+          const {data,to}=params[0];
+          switch(data.slice(0,10)){
+            case '0x70a08231':result=word(1000000n);break;
+            case '0xdd62ed3e':result=word(allowance);break;
+            case '0x313ce567':result=word(6n);break;
+            default:
+              if(data===viem.toFunctionSelector('feeController()'))result=word(controller);
+              else if(data===viem.toFunctionSelector('FEE_BPS()'))result=word(2n);
+              else if(data===viem.toFunctionSelector('feeRecipient()'))result=word(wallet);
+              else {
+                assert.equal(to.toLowerCase(),reactor.toLowerCase());
+                if(simulateRevert){res.end(JSON.stringify({jsonrpc:'2.0',id,error:{code:3}}));return;}
+                result='0x';
+              }
+          }
+          break;
+        }
+        default:throw Error('unexpected fixture method');
+      }
+      res.end(JSON.stringify({jsonrpc:'2.0',id,result}));
+    }catch{res.statusCode=500;res.end('{}');}
+  });
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const adapters={terminal:operator.terminal,now:()=>when,recoverSigner:async()=>wallet,
+    transport:async(url,options)=>{
+      const target=new URL(url);
+      const raw=await fetch('http://127.0.0.1:'+server.address().port+target.pathname,{
+        ...options,headers:{...options.headers,'x-fixture-host':target.host},signal:AbortSignal.timeout(2500)});
+      return new Response(raw.body,{status:raw.status,headers:raw.headers});
+    },
+    vault:{putForRun(run,attempt,id,claim){claims.set(run+':'+attempt,{id,claim});if(interruptClaim)throw Error('fixture crash after claim');},
+      getForRun(run,attempt){return claims.get(run+':'+attempt);},expireForRun(){throw Error('unexpected expiry');}}
+  };
+  async function open(){
+    const app=await startLiveOwner(['--live-owner',root],adapters);
+    t.after(()=>app.close());
+    const html=await fetch(app.url).then(r=>r.text());
+    assert.match(html,/Live owner mode/);
+    async function request(action,fields={}){
+      const response=await fetch(app.url+'owner-action',{
+        method:'POST',headers:{origin:new URL(app.url).origin,'x-sewrelay-session':app.token,'content-type':'application/json'},
+        body:JSON.stringify({action,...fields}),signal:AbortSignal.timeout(6000)});
+      return {status:response.status,body:await response.json()};
+    }
+    return {request};
+  }
+  const walletStub={request:async({method,params})=>{
+    calls.push({method,params});
+    if(method==='eth_chainId')return chainId;
+    if(method==='eth_accounts')return [wallet];
+    if(method==='eth_signTypedData_v4')return signature;
+    if(method==='eth_sendTransaction'){
+      const transaction=params[0];
+      const isApproval=transaction.to.toLowerCase()===sellToken.toLowerCase();
+      assert.equal(transaction.chainId,chainId);
+      assert.equal(Number(transaction.nonce),nonce++);
+      const hash=isApproval?approval:swap;
+      const rpc={...transaction,input:transaction.data,hash,type:'0x2',gas:'0x1d4c0',maxFeePerGas:maxFee,
+        blockNumber:'0x10',blockHash};
+      transactions.set(hash,rpc);
+      if(isApproval)allowance=1000000n;
+      const logs=isApproval?[]:f.receipt.logs.map((entry,index)=>({...entry,
+        removed:false,transactionHash:hash,blockNumber:'0x10',blockHash,logIndex:'0x'+index.toString(16)}));
+      receipts.set(hash,{status:'0x1',transactionHash:hash,blockNumber:'0x10',blockHash,
+        gasUsed:'0x1d4c0',effectiveGasPrice:'0x1',logs});
+      return hash;
+    }
+    throw Error('unexpected wallet method');
+  }};
+  const auth=(body,gate)=>({revision:body.revision,confirmation:'REVIEW '+gate+' '+body.runId});
+  const prompt={feeWei:'1',ownerDecision:true,screenshotSha256:digest};
+  async function approve(app,{record=true}={}){
+    const {body:state}=await app.request('status');
+    const fields=auth(state,'G2');
+    const {body:preview}=await app.request('approvalPreview',fields);
+    assert.ok(preview.authorization);
+    assert.equal((await app.request('approve',{...fields,digest:preview.authorization.digest,prompt})).status,409);
+    await operator.grant(preview.authorization);
+    assert.equal((await app.request('approve',{...fields,digest:blockHash,prompt})).status,409);
+    const {body:ready}=await app.request('approve',{...fields,digest:preview.authorization.digest,prompt});
+    assert.deepEqual(ready.transaction,preview.transaction);
+    assert.equal(viem.keccak256(viem.stringToHex(JSON.stringify(preview.transaction))),preview.authorization.digest);
+    const recorded=await sendReviewedSwap(walletStub,JSON.parse(JSON.stringify(preview.transaction)));
+    if(record)assert.equal((await app.request('approvalHash',{...auth(ready,'G2'),hash:recorded})).status,200);
+    return ready;
+  }
+  async function prove(app){
+    const {body:state}=await app.request('status');
+    const {body:proof}=await app.request('prepare',auth(state,'G3'));
+    assert.ok(proof.proof);
+    const fields={...auth(proof,'G3'),digest:proof.proof.digest};
+    assert.equal((await app.request('permit',fields)).status,409);
+    await operator.grant({gate:'G3',runId:proof.runId,revision:proof.revision,digest:proof.proof.digest});
+    assert.equal((await app.request('permit',fields)).status,200);
+    const signed=await signDisplayedProof(walletStub,proof.proof.wire);
+    assert.equal(viem.hashTypedData(JSON.parse(calls.findLast(x=>x.method==='eth_signTypedData_v4').params[1])),proof.proof.digest);
+    return app.request('request',{...fields,nonce:proof.proof.nonce,signature:signed});
+  }
+  return {open,approve,prove,auth,prompt,walletStub,operator,quoteRequests,hosts,claims,calls,root,
+    refuseTextileStatus:()=>{refuseTextileStatus=true;},refuseObservations:()=>{refuseObservations=true;},
+    blockCompletion:(block=true)=>{blockCompletionWrite=block;},observations:()=>readCount,
+    mutateFee:fee=>{maxFee=fee;},setQuoteError:error=>{quoteError=error;},revert:()=>{simulateRevert=true;},
+    advance:ms=>{when+=ms;},interruptClaim:()=>{interruptClaim=true;},dropResponse:()=>{dropResponse=true;}};
+}
+
+test('live-owner mode runs G2 through G4 with separate terminal challenges and read-only restart reconciliation',async t=>{
+  const h=await harness(t);
+  let app=await h.open();
+  const state=await app.request('status');
+  assert.equal((await app.request('authorize',{gate:'G2',revision:0,digest})).status,400);
+  assert.equal((await app.request('approvalPreview',{revision:state.body.revision,confirmation:''})).status,409);
+  await h.approve(app);
+  app=await h.open();
+  const approvalStatus=await app.request('status');
+  assert.equal(approvalStatus.body.summary.status,'approval-confirmed');
+  assert.equal(approvalStatus.body.summary.fee.gas,'0x1d4c0');
+  assert.equal(approvalStatus.body.summary.fee.limitWei,'50000000000000000');
+  const result=await h.prove(app);
+  assert.equal(result.body.summary.status,'quoted');
+  assert.equal(h.claims.size,1);
+  assert.equal(h.quoteRequests.length,1);
+  const fields=h.auth(result.body,'G4');
+  const {body:preview}=await app.request('swapPreview',fields);
+  await h.operator.grant(preview.authorization);
+  const {body:swapReady}=await app.request('swap',{...fields,digest:preview.authorization.digest,prompt:h.prompt});
+  assert.deepEqual(swapReady.transaction,preview.transaction);
+  assert.equal(viem.keccak256(viem.stringToHex(JSON.stringify(swapReady.transaction))),preview.authorization.digest);
+  const hash=await sendReviewedSwap(h.walletStub,JSON.parse(JSON.stringify(preview.transaction)));
+  await app.request('swapHash',{...h.auth(swapReady,'G4'),hash});
+  app=await h.open();
+  const after=await app.request('status');
+  assert.equal(after.body.summary.status,'swap-and-textile-verified');
+  assert.doesNotMatch(JSON.stringify(after.body),/rfqc_|rfq_fixture/);
+  assert.equal(h.calls.filter(x=>x.method==='eth_sendTransaction').length,2);
+  assert.equal(h.quoteRequests.length,1);
+  assert.deepEqual([...h.hosts].sort(),['api.textilecredit.com','celo-rpc.publicnode.com','forno.celo.org']);
+});
+
+test('live-owner requires the CLI flag regardless of configuration-like inputs',async t=>{
+  await assert.rejects(startLiveOwner(['--resume',tmpdir()],{terminal:{}}),/live-cli-flag-required/);
+  await assert.rejects(start({mode:'live-owner',ownerDryRun:true,ownerFlow:{}}),/mode-conflict/);
+  const app=await start({liveOwner:true});t.after(()=>app.close());
+  const headers={origin:new URL(app.url).origin,'x-sewrelay-session':app.token,'content-type':'application/json'};
+  const request=path=>fetch(app.url+path,{method:'POST',headers,body:JSON.stringify({action:'status',authorize:true})});
+  assert.equal((await request('owner-action')).status,423);
+  assert.equal((await request('owner-action?liveOwner=1')).status,404);
+});
+
+test('live-owner records approved-versus-actual fee deviation without allowing G3',async t=>{
+  const h=await harness(t);
+  h.mutateFee('0xffffffffff');
+  const app=await h.open();
+  await h.approve(app);
+  const {body}=await app.request('status');
+  assert.equal(body.summary.status,'fee-deviation-hold');
+  assert.equal(body.summary.fee.maxFeePerGas,'0xffffffffff');
+  assert.equal(body.summary.fee.deviation,true);
+  assert.equal((await app.request('prepare',h.auth(body,'G3'))).status,409);
+  assert.equal(h.quoteRequests.length,0);
+});
+
+for(const variant of ['reactor','multiple','expired','tag']){
+  test('live-owner refuses '+variant+' after claim storage',async t=>{
+    const h=await harness(t,variant);
+    const app=await h.open();
+    await h.approve(app);
+    assert.equal((await h.prove(app)).status,409);
+    assert.equal(h.claims.size,1);
+    assert.equal(h.quoteRequests.length,1);
+    const {body}=await app.request('status');
+    assert.equal((await app.request('swapPreview',h.auth(body,'G4'))).status,409);
+  });
+}
+
+test('live-owner counts one stale-proof recovery, waits for the bound deadline and caps requests',async t=>{
+  const h=await harness(t);
+  const app=await h.open();
+  await h.approve(app);
+  h.setQuoteError({http:401,body:{error:{code:'unauthorized',details:{reason:'proof_of_control_stale'}}}});
+  assert.equal((await h.prove(app)).body.summary.status,'fresh-proof-required');
+  assert.equal((await h.prove(app)).body.summary.status,'quoted');
+  h.advance(60000);
+  const {body:state}=await app.request('status');
+  const {body:wait}=await app.request('expire',h.auth(state,'G3'));
+  assert.equal(wait.summary.status,'retry-wait');
+  assert.equal((await app.request('prepare',h.auth(wait,'G3'))).status,409);
+  h.advance(300000);
+  h.setQuoteError({http:401,body:{error:{code:'unauthorized',details:{reason:'proof_of_control_stale'}}}});
+  assert.equal((await h.prove(app)).status,409);
+  assert.equal(h.quoteRequests.length,3);
+  assert.equal(new Set(h.quoteRequests.map(request=>request.takerProof.nonce)).size,3);
+  const {body:final}=await app.request('status');
+  assert.equal((await app.request('prepare',h.auth(final,'G3'))).status,409);
+  assert.equal(h.quoteRequests.length,3);
+});
+
+test('live-owner refuses a simulation revert and holds a crash before approval hash persistence',async t=>{
+  const h=await harness(t);
+  let app=await h.open();
+  await h.approve(app,{record:false});
+  app=await h.open();
+  const {body:state}=await app.request('status');
+  assert.equal(state.summary.status,'unknown-outcome-hold');
+  assert.equal((await app.request('approvalPreview',h.auth(state,'G2'))).status,409);
+  assert.equal(h.calls.filter(x=>x.method==='eth_sendTransaction').length,1);
+  assert.equal(h.quoteRequests.length,0);
+});
+
+test('live-owner simulation revert releases no transaction or broadcast intent',async t=>{
+  const h=await harness(t);
+  const app=await h.open();
+  await h.approve(app);
+  const {body:result}=await h.prove(app);
+  const fields=h.auth(result,'G4');
+  const {body:preview}=await app.request('swapPreview',fields);
+  await h.operator.grant(preview.authorization);
+  h.revert();
+  const denied=await app.request('swap',{...fields,digest:preview.authorization.digest,prompt:h.prompt});
+  assert.equal(denied.status,409);
+  assert.equal(denied.body.transaction,undefined);
+  assert.equal(h.calls.filter(x=>x.method==='eth_sendTransaction').length,1);
+});
+
+for(const crash of ['dropResponse','interruptClaim']){
+  test('live-owner recovery without resend after '+crash,async t=>{
+    const h=await harness(t);
+    let app=await h.open();
+    await h.approve(app);
+    h[crash]();
+    assert.equal((await h.prove(app)).status,409);
+    app=await h.open();
+    const {body}=await app.request('status');
+    assert.equal(body.summary.status,crash==='dropResponse'?'unknown-outcome-hold':'quoted');
+    if(crash==='dropResponse')assert.ok(body.summary.unknownUntil>0);
+    assert.equal((await app.request('prepare',h.auth(body,'G3'))).status,409);
+    assert.equal(h.quoteRequests.length,1);
+  });
+}
+
+async function recordedSwap(t){
+  const h=await harness(t);
+  const app=await h.open();
+  await h.approve(app);
+  const quote=await h.prove(app);
+  assert.equal(quote.body.summary.status,'quoted');
+  const fields=h.auth(quote.body,'G4');
+  const {body:preview}=await app.request('swapPreview',fields);
+  await h.operator.grant(preview.authorization);
+  const {body:ready}=await app.request('swap',{...fields,digest:preview.authorization.digest,prompt:h.prompt});
+  const hash=await sendReviewedSwap(h.walletStub,ready.transaction);
+  const {body:recorded}=await app.request('swapHash',{...h.auth(ready,'G4'),hash});
+  assert.equal(recorded.summary.status,'recorded-hash-read-only');
+  return {app,h,hash,runId:recorded.runId,dir:join(h.root,'keyless-live')};
+}
+
+function events(dir){
+  return readdirSync(dir,{withFileTypes:true}).filter(item=>item.isFile()&&/^\d+\.json$/.test(item.name))
+    .map(item=>JSON.parse(readFileSync(join(dir,item.name),'utf8')));
+}
+
+test('durable G4 completion survives restarts and rejects late downgrade, swap and quote',async t=>{
+  const {app,h,hash,runId,dir}=await recordedSwap(t);
+  const restarted=await h.open();
+  const before=events(dir);
+  assert.equal(before.at(-1).type,'hash');
+  assert.equal(before.at(-1).hash,hash);
+  assert.equal(before.some(event=>event.type==='g4-completion'),false);
+  const first=await restarted.request('status');
+  assert.equal(first.body.summary.status,'swap-and-textile-verified');
+  const completion=events(dir).at(-1);
+  assert.equal(completion.type,'g4-completion');
+  assert.equal(completion.runId,runId);
+  assert.equal(completion.hash,hash);
+  assert.equal(completion.blockNumber,'0x10');
+  assert.equal(completion.sellAmount,'1000000');
+  assert.equal(completion.buyAmount,'1440000000');
+  assert.equal(completion.gas,'0x1d4c0');
+  assert.equal(completion.maxFeePerGas,'0x174876e800');
+  assert.equal(completion.attributionCode,'celo_a320d50f98ec');
+  assert.equal(completion.textileStatus,'filled');
+  assert.match(completion.verifiedAt,/^2026-12-03T09:00:00\.000Z$/);
+  assert.doesNotMatch(JSON.stringify(completion),/claim|signature|proof|calldata/i);
+  h.refuseObservations();
+  h.refuseTextileStatus();
+  const observed=h.observations();
+  const reopened=await h.open();
+  const status=await reopened.request('status');
+  assert.deepEqual(status.body.summary,first.body.summary);
+  assert.deepEqual((await app.request('status')).body.summary,first.body.summary);
+  assert.equal(h.observations(),observed);
+  const g4=h.auth(status.body,'G4');
+  assert.equal((await reopened.request('swapPreview',g4)).status,409);
+  assert.equal((await reopened.request('swap',{...g4,digest,prompt:h.prompt})).status,409);
+  const g3=h.auth(status.body,'G3');
+  assert.equal((await reopened.request('prepare',g3)).status,409);
+  assert.equal((await reopened.request('request',{...g3,nonce:blockHash,digest,signature})).status,409);
+  assert.equal(h.calls.filter(item=>item.method==='eth_sendTransaction').length,2);
+  assert.equal(h.quoteRequests.length,1);
+});
+
+test('durable G4 completion is never reported after verification if its journal write fails',async t=>{
+  const {app,h,dir}=await recordedSwap(t);
+  h.blockCompletion();
+  const failed=await app.request('status');
+  assert.equal(failed.status,409);
+  assert.equal(events(dir).at(-1).type,'fee-observation');
+  assert.equal(events(dir).some(event=>event.type==='g4-completion'),false);
+  const blocker=readdirSync(dir,{withFileTypes:true}).find(item=>item.isDirectory()&&/^\d+\.json$/.test(item.name));
+  assert.ok(blocker);
+  rmdirSync(join(dir,blocker.name));
+  writeFileSync(join(dir,'.g4-staged-aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa'),'{');
+  h.blockCompletion(false);
+  const reopened=await h.open();
+  assert.equal((await reopened.request('status')).body.summary.status,'swap-and-textile-verified');
+  assert.equal(events(dir).at(-1).type,'g4-completion');
+  assert.equal(h.calls.filter(item=>item.method==='eth_sendTransaction').length,2);
+  assert.equal(h.quoteRequests.length,1);
+});
+
+test('durable G4 completion records not read when Textile status is unavailable',async t=>{
+  const {app,h,dir}=await recordedSwap(t);
+  h.refuseTextileStatus();
+  const result=await app.request('status');
+  assert.equal(result.body.summary.status,'receipt-verified-textile-review-required');
+  assert.equal(events(dir).at(-1).type,'g4-completion');
+  assert.equal(events(dir).at(-1).textileStatus,'not read');
+});

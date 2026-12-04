@@ -1,5 +1,5 @@
 param(
-  [Parameter(Mandatory=$true)][ValidateSet('initialize','put','get','verify')][string]$Operation,
+  [Parameter(Mandatory=$true)][ValidateSet('initialize','put','get','verify','expire','put-run','get-run')][string]$Operation,
   [Parameter(Mandatory=$true)][string]$Directory,
   [ValidatePattern('^[a-f0-9]{64}$')][string]$Slot
 )
@@ -40,9 +40,13 @@ try {
   CheckAcl $target
   if (!$Slot) { throw 'Expected slot' }
   $file=Join-Path $target ($Slot+'.dpapi')
-  if ($Operation -eq 'put') {
+  if ($Operation -cin 'put','put-run') {
     $token=[Console]::In.ReadToEnd()
-    if ($token -cnotmatch '^rfqc_[A-Za-z0-9_-]{1,512}$') { throw 'Invalid token' }
+    if ($Operation -eq 'put-run') {
+      $value=$token | ConvertFrom-Json
+      if ($value.id -cnotmatch '^rfq_[A-Za-z0-9_-]{1,256}$' -or
+        $value.claim -cnotmatch '^rfqc_[A-Za-z0-9_-]{1,512}$') { throw 'Invalid run claim' }
+    } elseif ($token -cnotmatch '^rfqc_[A-Za-z0-9_-]{1,512}$') { throw 'Invalid token' }
     $secure=ConvertTo-SecureString -String $token -AsPlainText -Force
     $encrypted=ConvertFrom-SecureString $secure
     $stream=[IO.File]::Open($file,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
@@ -51,7 +55,31 @@ try {
     Restrict $file $false
   } else {
     CheckAcl $file
-    if ($Operation -eq 'get') {
+    if ($Operation -eq 'expire') {
+      $event=[Console]::In.ReadToEnd() | ConvertFrom-Json
+      if ($event.status -cnotin 'filled','failed','expired','no_quote','released' -or
+        $event.now -isnot [long] -and $event.now -isnot [int] -or $event.now -lt 0) { throw 'Invalid retention observation' }
+      $retention=Join-Path $target ($Slot+'.retention')
+      if (Test-Path -LiteralPath $retention) { CheckAcl $retention }
+      if ($event.status -cin 'failed','expired') {
+        if (!(Test-Path -LiteralPath $retention)) {
+          $stream=[IO.File]::Open($retention,[IO.FileMode]::CreateNew)
+          try {
+            $bytes=[Text.Encoding]::ASCII.GetBytes([string]($event.now+86400000))
+            $stream.Write($bytes,0,$bytes.Length)
+            $stream.Flush($true)
+          } finally { $stream.Dispose() }
+          Restrict $retention $false
+        }
+        $until=[long][IO.File]::ReadAllText($retention)
+        if ($event.now -lt $until) { return }
+      }
+      Remove-Item -LiteralPath $file
+      if (Test-Path -LiteralPath $retention) { Remove-Item -LiteralPath $retention }
+      [Console]::Out.Write('deleted')
+      return
+    }
+    if ($Operation -cin 'get','get-run') {
       $encrypted=[IO.File]::ReadAllText($file)
       $secure=ConvertTo-SecureString -String $encrypted
       try {

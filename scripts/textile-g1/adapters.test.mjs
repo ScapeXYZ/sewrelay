@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { createReadOnlyAdapters, fixture, start } from './helper.mjs';
+import { createReadOnlyAdapters, fixture, start, review } from './helper.mjs';
 import { recordedPreview, reservationExpiry, validatePreview } from './read-only.mjs';
 import { recover } from './lifecycle.mjs';
 import { claimVault } from './claim-vault.mjs';
@@ -49,7 +49,7 @@ test('Windows claim vault verifies owner-only ACL and DPAPI with synthetic input
 });
 
 
-test('swap read adapter will not simulate before exact on-chain allowance',async()=>{
+test('two RPCs bind observations and the swap simulation requires exact allowance',async()=>{
   const now=Date.parse('2026-12-03T09:00:00Z');
   const blockHash='0x'+'34'.repeat(32);
   const methods=[];
@@ -57,13 +57,16 @@ test('swap read adapter will not simulate before exact on-chain allowance',async
   const feeController='0x356f4FBe18893997D2F893AE8860eD6060b4521d';
   const wallet='0xfb156464412d4FB0b87802c9cfDb5833dd7C648d';
   const word=x=>'0x'+(typeof x==='string'?x.slice(2):x.toString(16)).padStart(64,'0');
-  let allowance=0n;
-  const a=createReadOnlyAdapters({now:()=>now,transport:async(_,opts)=>{
+  let allowance=0n,otherAllowance,otherHeight='0x10',otherHash=blockHash;
+  const providers=new Set();
+  const a=createReadOnlyAdapters({now:()=>now,transport:async(url,opts)=>{
+    providers.add(url);
+    const secondary=url==='https://forno.celo.org';
     const {id,method,params}=JSON.parse(opts.body);
     methods.push(method);
     let result;
     switch(method){
-      case 'eth_getBlockByNumber': result={hash:blockHash,number:'0x10',timestamp:'0x'+(now/1000).toString(16)};break;
+      case 'eth_getBlockByNumber': result={hash:secondary?otherHash:blockHash,number:params[0]==='latest'?(secondary?otherHeight:'0x10'):params[0],timestamp:'0x'+(now/1000).toString(16)};break;
       case 'eth_chainId':result='0xa4ec';break;
       case 'eth_getTransactionCount':result='0x3';break;
       case 'eth_getBalance':result='0xde0b6b3a7640000';break;
@@ -74,7 +77,7 @@ test('swap read adapter will not simulate before exact on-chain allowance',async
         const data=params[0].data;
         if(data===tagged) {result='0x';break;}
         if(data.startsWith('0x70a08231')) {result=word(1000000n);break;}
-        if(data.startsWith('0xdd62ed3e')) {result=word(allowance);break;}
+        if(data.startsWith('0xdd62ed3e')) {result=word(secondary?(otherAllowance??allowance):allowance);break;}
         if(data==='0x313ce567') {result=word(6n);break;}
         if(params[0].to.toLowerCase()===reactor.toLowerCase()) {result=word(feeController);break;}
         if(params[0].to.toLowerCase()===feeController.toLowerCase()) {
@@ -91,12 +94,26 @@ test('swap read adapter will not simulate before exact on-chain allowance',async
   }});
   const tagged=fixture().receipt.transaction.data;
   const tx={chainId:42220,from:wallet,to:reactor,nonce:3,value:'0x0',data:tagged};
-  const request={transaction:tx,gross:1000000n,expiresAt:now+40000,previewClock:now};
+  const request={transaction:tx,calldataHash:review(fixture()).calldataHash,gross:1000000n,expiresAt:now+40000,previewClock:now};
   await assert.rejects(a.simulateSwap(request),/simulation-precondition/);
   assert.ok(!methods.includes('eth_estimateGas'));
   allowance=1000000n;
-  assert.equal((await a.simulateSwap(request)).allInVerified,false);
+  const unchanged=await a.simulateSwap(request);
+  assert.equal(unchanged.allInVerified,false);
+  assert.equal(unchanged.calldataHash,request.calldataHash);
+  await assert.rejects(a.simulateSwap({...request,transaction:{...tx,data:'0x00'+tagged.slice(4)}}),/simulation-calldata-mismatch/);
   assert.ok(methods.includes('eth_estimateGas'));
+  assert.equal(providers.size,2);
+  otherHeight='0x11';
+  assert.equal((await a.snapshot()).at,'0x10');
+  otherHeight='0x12';
+  await assert.rejects(a.snapshot(),/rpc-head-disagreement/);
+  otherHeight='0x10';
+  otherAllowance=999999n;
+  await assert.rejects(a.snapshot(),/rpc-state-disagreement/);
+  otherAllowance=allowance;
+  otherHash='0x'+'ab'.repeat(32);
+  await assert.rejects(a.snapshot(),/rpc-state-disagreement/);
 });
 
 async function selectors() {
@@ -205,4 +222,79 @@ test('filled Textile status rejects malformed amounts and wrong chain',async()=>
     data={...valid,...bad};
     await assert.rejects(read(),/textile-status-unverified/);
   }
+});
+
+test('terminal claim retention keeps failed and expired tokens 24 hours across reopening',{skip:process.platform!=='win32'},()=>{
+  const vault=claimVault();
+  const token='rfqc_'+'syntheticRetention';
+  const now=Date.parse('2026-12-04T09:00:00Z');
+  for(const status of ['failed','expired']){
+    const id='rfq_'+status;
+    vault.put(id,token);
+    assert.equal(vault.expire(id,status,now),false);
+    const reopened=claimVault(vault.directory);
+    assert.equal(reopened.expire(id,status,now+86399999),false);
+    assert.equal(reopened.get(id),token);
+    assert.equal(reopened.expire(id,status,now+86400000),true);
+    assert.throws(()=>reopened.get(id),/claim-vault-rejected/);
+  }
+  vault.put('rfq_filled',token);
+  assert.throws(()=>vault.expire('rfq_filled','submitted',now),/claim-retention-invalid/);
+  assert.equal(vault.get('rfq_filled'),token);
+  assert.equal(vault.expire('rfq_filled','filled',now),true);
+  assert.throws(()=>vault.get('rfq_filled'),/claim-vault-rejected/);
+});
+
+test('claim retention is applied only after validated Textile terminal status',async()=>{
+  const calls=[];
+  const vault={get:()=> 'rfqc_syntheticRetention',expire:(...args)=>calls.push(args)};
+  let data={rfqId:'rfq_fixture',status:'submitted'};
+  const adapters=createReadOnlyAdapters({now:()=>42,transport:async()=>Response.json({data})});
+  await adapters.reconcileClaimRetention('rfq_fixture',vault);
+  assert.deepEqual(calls,[]);
+  data={rfqId:'rfq_wrong',status:'expired'};
+  await assert.rejects(adapters.reconcileClaimRetention('rfq_fixture',vault),/textile-status-unverified/);
+  assert.deepEqual(calls,[]);
+  data={rfqId:'rfq_fixture',status:'expired'};
+  await adapters.reconcileClaimRetention('rfq_fixture',vault);
+  assert.deepEqual(calls,[['rfq_fixture','expired',42]]);
+});
+
+test('tagged swap preserves the full original byte prefix and uses one SDK suffix',async()=>{
+  const {pathToFileURL}=await import('node:url');
+  const {tmpdir}=await import('node:os');
+  const sdkRoot=join(tmpdir(),'sewrelay-r0-tools-34212af6a6b84c35bb3c00f8d2ea270f','node_modules');
+  async function pinned(name,version){
+    const root=join(sdkRoot,name);
+    const pkg=JSON.parse(readFileSync(join(root,'package.json'),'utf8'));
+    assert.equal(pkg.version,version);
+    return import(pathToFileURL(join(root,pkg.module)));
+  }
+  const tags=await pinned('@celo/attribution-tags','0.7.0');
+  const viem=await pinned('viem','2.48.11');
+  const sample=fixture();
+  const original=sample.response.body.data.transactions.swap.data;
+  const plan=review(sample);
+  const suffix=tags.toDataSuffix('celo_a320d50f98ec');
+  assert.equal(plan.unsigned.data,original+suffix.slice(2));
+  assert.deepEqual(tags.fromDataSuffix(plan.unsigned.data),{schemaId:0,codes:['celo_a320d50f98ec']});
+  assert.equal(plan.calldataHash,viem.keccak256(plan.unsigned.data));
+  assert.notEqual(plan.calldataHash,viem.keccak256(original));
+  sample.response.body.data.transactions.swap.data=plan.unsigned.data;
+  assert.throws(()=>review(sample),/existing-attribution/);
+});
+
+test('run and attempt recover an RFQ ID and claim only through owner DPAPI',{skip:process.platform!=='win32'},()=>{
+  const run='11111111-1111-4111-8111-111111111111';
+  const id='rfq_syntheticRun';
+  const claim='rfqc_syntheticRun';
+  const vault=claimVault();
+  vault.putForRun(run,1,id,claim);
+  for(const file of readdirSync(vault.directory))
+    assert.doesNotMatch(readFileSync(join(vault.directory,file),'utf8'),/rfq(c)?_/);
+  const reopened=claimVault(vault.directory);
+  assert.deepEqual(reopened.getForRun(run,1),{id,claim});
+  assert.throws(()=>reopened.getForRun(run,2),/claim-vault-rejected/);
+  assert.equal(reopened.expireForRun(run,1,'filled',42),true);
+  assert.throws(()=>reopened.getForRun(run,1),/claim-vault-rejected/);
 });
