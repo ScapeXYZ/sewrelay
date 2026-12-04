@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { PassThrough } from 'node:stream';
-import { alchemyTransport, createAlchemyReaders, diagnosticLine, hiddenKey, runAlchemyDiagnostic } from './alchemy-read-only.mjs';
+import { Readable } from 'node:stream';
+import { alchemyTransport, createAlchemyReaders, diagnosticLine, readPipedCredential, runAlchemyDiagnostic } from './alchemy-read-only.mjs';
 
 const alchemy='https://celo-mainnet.g.alchemy.com/v2';
 const publicNode='https://celo-rpc.publicnode.com';
@@ -41,20 +41,15 @@ test('missing key and redirected or piped input never start the diagnostic',()=>
   assert.doesNotMatch(child.stdout+child.stderr,/synthetic-value-for-tests/);
 });
 
-test('terminal input is hidden and reflected credential text is refused',async()=>{
-  const input=new PassThrough();
-  const output=new PassThrough();
-  const modes=[];
-  let printed='';
-  input.isTTY=true;
-  input.setRawMode=mode=>{modes.push(mode);};
-  output.isTTY=true;
-  output.on('data',chunk=>{printed+=String(chunk);});
-  const reading=hiddenKey(input,output);
-  input.write(key+'\r');
-  assert.equal(await reading,key);
-  assert.doesNotMatch(printed,/synthetic-value-for-tests/);
-  assert.deepEqual(modes,[true,false]);
+test('private stdin keeps pasted bytes exact and rejects invalid or oversized input',async()=>{
+  const input=Readable.from([Buffer.from(key.slice(0,8)),Buffer.from(key.slice(8))]);
+  assert.equal(await readPipedCredential(input),key);
+  for(const value of ['',key+'\r\n',key+'\u001b',key+' ', 'x'.repeat(257)]) {
+    await assert.rejects(readPipedCredential(Readable.from([Buffer.from(value)])),/alchemy-credential-required/);
+  }
+  const interactive=Readable.from([Buffer.from(key)]);
+  interactive.isTTY=true;
+  await assert.rejects(readPipedCredential(interactive),/interactive-terminal-required/);
   assert.throws(()=>diagnosticLine({kind:'sample',hash:key},key),/diagnostic-held/);
   assert.deepEqual(JSON.parse(diagnosticLine({kind:'sample'},key)),{kind:'sample'});
 });

@@ -266,7 +266,7 @@ Run from an interactive owner terminal after checking out the approved diagnosti
 
 ```powershell
 Set-Location -LiteralPath 'C:\dev\sewrelay'
-node .\scripts\textile-g1\alchemy-read-only.mjs
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\textile-g1\invoke-alchemy-read-only.ps1
 ```
 
-Enter the key at the hidden prompt. Three paired snapshots start approximately ten seconds apart. Each uses the existing one-block, common-height, chain, state and clock guards. Any failure stops the run with a fixed error category and exit 1. Only three clean samples permit a fresh snapshot and one public indicative Textile preview. Save only the emitted JSON outside Git. This command does not launch the owner wallet flow or unlock execution.
+Paste only the API key into the native PowerShell hidden prompt and press Enter. The launcher sends the exact key to Node over its private stdin pipe. Three paired snapshots start approximately ten seconds apart. Each uses the existing one-block, common-height, chain, state and clock guards. Any failure stops the run with a fixed error category and exit 1. Only three clean samples permit a fresh snapshot and one public indicative Textile preview. Save only the emitted JSON outside Git. This command does not launch the owner wallet flow or unlock execution.

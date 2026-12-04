@@ -1,0 +1,53 @@
+$ErrorActionPreference = 'Stop'
+
+function Invoke-AlchemyReadOnly([Security.SecureString]$Credential) {
+    $process = $null
+    $bytes = $null
+    $pointer = [IntPtr]::Zero
+    try {
+        $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($Credential)
+        try {
+            $value = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
+            if ($value -cnotmatch '\A[A-Za-z0-9_-]{1,256}\z') {
+                throw 'alchemy-credential-required'
+            }
+            $bytes = [Text.Encoding]::ASCII.GetBytes($value)
+        } finally {
+            $value = $null
+            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer)
+            $pointer = [IntPtr]::Zero
+        }
+
+        $info = [Diagnostics.ProcessStartInfo]::new()
+        $info.FileName = (Get-Command node.exe -CommandType Application -ErrorAction Stop).Source
+        $info.Arguments = '"' + (Join-Path $PSScriptRoot 'alchemy-read-only.mjs') + '" --credential-stdin'
+        $info.UseShellExecute = $false
+        $info.RedirectStandardInput = $true
+        $info.RedirectStandardOutput = $true
+        $process = [Diagnostics.Process]::Start($info)
+        $pipe = $process.StandardInput.BaseStream
+        try {
+            $pipe.Write($bytes, 0, $bytes.Length)
+            $pipe.Flush()
+        } finally {
+            [Array]::Clear($bytes, 0, $bytes.Length)
+            $pipe.Dispose()
+        }
+        while ($null -ne ($line = $process.StandardOutput.ReadLine())) { Write-Output $line }
+        $process.WaitForExit()
+        if ($process.ExitCode -ne 0) { throw 'Alchemy diagnostic held.' }
+    } finally {
+        if ($null -ne $bytes) { [Array]::Clear($bytes, 0, $bytes.Length) }
+        if ($null -ne $process) {
+            if (!$process.HasExited) { $process.Kill() }
+            $process.Dispose()
+        }
+    }
+}
+
+if ($MyInvocation.InvocationName -ne '.') {
+    if ([Console]::IsInputRedirected) { throw 'interactive-terminal-required' }
+    $credential = Read-Host 'Paste the Alchemy Celo API key (hidden)' -AsSecureString
+    try { Invoke-AlchemyReadOnly -Credential $credential }
+    finally { if ($null -ne $credential) { $credential.Dispose() } }
+}

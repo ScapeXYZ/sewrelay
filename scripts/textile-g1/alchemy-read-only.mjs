@@ -85,47 +85,28 @@ export function diagnosticLine(event,key) {
   return line;
 }
 
-export function hiddenKey(input=process.stdin,output=process.stderr) {
-  if(!input.isTTY||!output.isTTY||typeof input.setRawMode!=='function') throw Error('interactive-terminal-required');
-  return new Promise((resolve,reject)=>{
-    const wasRaw=input.isRaw;
-    let value='';
-    let invalid=false;
-    function finish(cancelled=false) {
-      input.removeListener('data',read);
-      input.removeListener('end',cancel);
-      input.removeListener('error',cancel);
-      input.setRawMode(!!wasRaw);
-      input.pause();
-      output.write('\n');
-      if(cancelled) reject(Error('credential-prompt-cancelled'));
-      else if(invalid) reject(Error('alchemy-credential-required'));
-      else resolve(value);
-      value='';
+export async function readPipedCredential(input=process.stdin) {
+  if(input.isTTY) throw Error('interactive-terminal-required');
+  const bytes=Buffer.alloc(256);
+  let length=0;
+  try {
+    for await(const chunk of input){
+      if(length+chunk.length>bytes.length) throw Error('alchemy-credential-required');
+      bytes.set(chunk,length);
+      length+=chunk.length;
     }
-    function cancel(){finish(true);}
-    function read(chunk) {
-      for(const char of String(chunk)){
-        if(char==='\r'||char==='\n'){finish();return;}
-        if(char==='\u0003'||char==='\u0004'){cancel();return;}
-        if(char==='\u0008'||char==='\u007f') value=value.slice(0,-1);
-        else if(/^[A-Za-z0-9_-]$/.test(char)&&value.length<256) value+=char;
-        else invalid=true;
-      }
-    }
-    output.write('Alchemy Celo API key (hidden): ');
-    input.setRawMode(true);
-    input.on('data',read);
-    input.once('end',cancel);
-    input.once('error',cancel);
-    input.resume();
-  });
+    const key=bytes.toString('utf8',0,length);
+    if(!/^[A-Za-z0-9_-]{1,256}$/.test(key)) throw Error('alchemy-credential-required');
+    return key;
+  } finally {
+    bytes.fill(0);
+  }
 }
 
 if(process.argv[1]&&pathToFileURL(realpathSync(process.argv[1])).href===import.meta.url){
   try{
-    if(process.argv.length!==2) throw Error('rpc-destination-refused');
-    const key=await hiddenKey();
+    if(process.argv.length!==3||process.argv[2]!=='--credential-stdin') throw Error('interactive-terminal-required');
+    const key=await readPipedCredential();
     const readers=createAlchemyReaders(key);
     const pass=await runAlchemyDiagnostic(readers,{report:event=>console.log(diagnosticLine(event,key))});
     if(!pass) process.exitCode=1;
