@@ -82,6 +82,7 @@ async function harness(t,variant='baseline'){
   let nonce=2;
   let allowance=0n;
   let when=f.clock.machine,refuseObservations=false,blockCompletionWrite=false,refuseTextileStatus=false,readCount=0;
+  let rpcGasPrice='0x174876e800';
   let maxFee='0x174876e800';
   const {wallet,sellToken,buyToken,reactor}=f.account;
   const block=()=>({number:'0x10',hash:blockHash,timestamp:'0x'+Math.floor(when/1000).toString(16)});
@@ -133,7 +134,7 @@ async function harness(t,variant='baseline'){
         case 'eth_getTransactionCount':result='0x'+nonce.toString(16);break;
         case 'eth_getBalance':result='0xde0b6b3a7640000';break;
         case 'eth_getCode':result='0x';break;
-        case 'eth_gasPrice':result='0x174876e800';break;
+        case 'eth_gasPrice':result=rpcGasPrice;break;
         case 'eth_estimateGas':result='0x1d4c0';break;
         case 'eth_getTransactionByHash':result=transactions.get(params[0])??null;break;
         case 'eth_getTransactionReceipt':result=receipts.get(params[0])??null;break;
@@ -203,7 +204,7 @@ async function harness(t,variant='baseline'){
       const logs=isApproval?[]:f.receipt.logs.map((entry,index)=>({...entry,
         removed:false,transactionHash:hash,blockNumber:'0x10',blockHash,logIndex:'0x'+index.toString(16)}));
       receipts.set(hash,{status:'0x1',transactionHash:hash,blockNumber:'0x10',blockHash,
-        gasUsed:'0x1d4c0',effectiveGasPrice:'0x1',logs});
+        gasUsed:'0x1d4c0',effectiveGasPrice:'0x1',type:'0x2',l1Fee:'0x0',operatorFeeScalar:'0x0',operatorFeeConstant:'0x0',logs});
       return hash;
     }
     throw Error('unexpected wallet method');
@@ -215,10 +216,13 @@ async function harness(t,variant='baseline'){
     const fields=auth(state,'G2');
     const {body:preview}=await app.request('approvalPreview',fields);
     assert.ok(preview.authorization);
-    assert.equal((await app.request('approve',{...fields,digest:preview.authorization.digest,prompt})).status,409);
+    assert.equal(preview.summary.rpcExecutionEstimateWei,'12000000000000000');
+    assert.match(preview.summary.feeSource,/estimate only/);
+    assert.equal((await app.request('approve',{...fields,digest:preview.authorization.digest,ownerFeeReview:false})).status,409);
+    assert.equal((await app.request('approve',{...fields,digest:preview.authorization.digest,ownerFeeReview:true})).status,409);
     await operator.grant(preview.authorization);
-    assert.equal((await app.request('approve',{...fields,digest:blockHash,prompt})).status,409);
-    const {body:ready}=await app.request('approve',{...fields,digest:preview.authorization.digest,prompt});
+    assert.equal((await app.request('approve',{...fields,digest:blockHash,ownerFeeReview:true})).status,409);
+    const {body:ready}=await app.request('approve',{...fields,digest:preview.authorization.digest,ownerFeeReview:true});
     assert.deepEqual(ready.transaction,preview.transaction);
     assert.equal(viem.keccak256(viem.stringToHex(JSON.stringify(preview.transaction))),preview.authorization.digest);
     const recorded=await sendReviewedSwap(walletStub,JSON.parse(JSON.stringify(preview.transaction)));
@@ -240,7 +244,7 @@ async function harness(t,variant='baseline'){
   return {open,approve,prove,auth,prompt,walletStub,operator,quoteRequests,hosts,claims,calls,root,
     refuseTextileStatus:()=>{refuseTextileStatus=true;},refuseObservations:()=>{refuseObservations=true;},
     blockCompletion:(block=true)=>{blockCompletionWrite=block;},observations:()=>readCount,
-    mutateFee:fee=>{maxFee=fee;},setQuoteError:error=>{quoteError=error;},revert:()=>{simulateRevert=true;},
+    setApprovalReceipt:fields=>Object.assign(receipts.get(approval),fields),setGasPrice:value=>{rpcGasPrice=value;},mutateFee:fee=>{maxFee=fee;},setQuoteError:error=>{quoteError=error;},revert:()=>{simulateRevert=true;},
     advance:ms=>{when+=ms;},interruptClaim:()=>{interruptClaim=true;},dropResponse:()=>{dropResponse=true;}};
 }
 
@@ -254,6 +258,7 @@ test('live-owner mode runs G2 through G4 with separate terminal challenges and r
   app=await h.open();
   const approvalStatus=await app.request('status');
   assert.equal(approvalStatus.body.summary.status,'approval-confirmed');
+  assert.equal(approvalStatus.body.summary.fee.actualFeeWei,'120000');
   assert.equal(approvalStatus.body.summary.fee.gas,'0x1d4c0');
   assert.equal(approvalStatus.body.summary.fee.limitWei,'50000000000000000');
   const result=await h.prove(app);
@@ -468,4 +473,56 @@ test('durable G4 completion records not read when Textile status is unavailable'
   assert.equal(result.body.summary.status,'receipt-verified-textile-review-required');
   assert.equal(events(dir).at(-1).type,'g4-completion');
   assert.equal(events(dir).at(-1).textileStatus,'not read');
+});
+
+test('G2 refuses excessive RPC estimation and leaves the run ready',async t=>{
+  const h=await harness(t);
+  const app=await h.open();
+  const {body:state}=await app.request('status');
+  h.setGasPrice('0xffffffffff');
+  assert.equal((await app.request('approvalPreview',h.auth(state,'G2'))).status,409);
+  assert.equal((await app.request('status')).body.summary.status,'review-ready');
+  assert.equal(h.calls.filter(x=>x.method==='eth_sendTransaction').length,0);
+});
+
+for(const [label,code] of [['Rabby cancellation',4001],['wallet timeout',-32000]]){
+  test('G2 '+label+' holds across restart and disallows duplicate submission',async t=>{
+    const h=await harness(t);
+    let app=await h.open();
+    const {body:state}=await app.request('status');
+    const fields=h.auth(state,'G2');
+    const {body:preview}=await app.request('approvalPreview',fields);
+    await h.operator.grant(preview.authorization);
+    const request={...fields,digest:preview.authorization.digest,ownerFeeReview:true};
+    const {body:ready,status}=await app.request('approve',request);
+    assert.equal(status,200);
+    assert.equal((await app.request('approve',request)).status,409);
+    let walletRequests=0;
+    const provider={request:async args=>{
+      if(args.method!=='eth_sendTransaction')return h.walletStub.request(args);
+      walletRequests++;
+      assert.deepEqual(args.params,[preview.transaction]);
+      throw Object.assign(Error(label),{code});
+    }};
+    await assert.rejects(sendReviewedSwap(provider,ready.transaction),{code});
+    app=await h.open();
+    const {body:restarted}=await app.request('status');
+    assert.equal(restarted.summary.status,'unknown-outcome-hold');
+    assert.equal((await app.request('approvalPreview',h.auth(restarted,'G2'))).status,409);
+    assert.equal(walletRequests,1);
+    assert.equal(h.calls.filter(x=>x.method==='eth_sendTransaction').length,0);
+  });
+}
+
+test('G2 holds on missing all-in fee evidence and on an excessive receipt fee',async t=>{
+  const h=await harness(t);
+  const app=await h.open();
+  await h.approve(app);
+  h.setApprovalReceipt({l1Fee:null});
+  assert.equal((await app.request('status')).body.summary.status,'actual-fee-unverified-hold');
+  h.setApprovalReceipt({l1Fee:'0x'+(50000000000000000n).toString(16)});
+  const {body}=await app.request('status');
+  assert.equal(body.summary.status,'fee-deviation-hold');
+  assert.equal(body.summary.fee.actualFeeWei,'50000000000120000');
+  assert.equal((await app.request('prepare',h.auth(body,'G3'))).status,409);
 });

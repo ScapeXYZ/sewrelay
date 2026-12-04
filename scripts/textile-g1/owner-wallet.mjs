@@ -212,7 +212,7 @@ export function bindOwnerPage(document,getWallet,call,{live=false}={}) {
         const shownTx=transactionPreview;
         if(live&&(!shownTx||shownTx.provider!==provider||shownTx.wire!==displayed.textContent||shownTx.gate!==(action==='approve'?'G2':'G4')))
           throw Error('transaction-display-mismatch');
-        const value=await call(action,{confirmation,revision:revision(),prompt,...(live?{digest:shownTx.digest}:{})});
+        const value=await call(action,{confirmation,revision:revision(),...(action==='approve'?{ownerFeeReview:form.elements.namedItem('approval-fee-review').checked}:{prompt}),...(live?{digest:shownTx.digest}:{})});
         transactionPreview=null;
         update(value);
         if(live&&JSON.stringify(value.transaction)!==shownTx.wire)throw Error('transaction-display-mismatch');

@@ -170,6 +170,18 @@ export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now,seconda
       Math.max(machine,textile)-Math.min(begin,textile)>clockDriftMs)throw Error('clock-skew');
     return {kind:'live-read-only',...validatePreview(data),feeAmount:data.feeAmount,takerPays:data.takerPays,rateRay:data.rateRay,machine,textile,source:'http-date'};
   }
+  async function estimateApproval(transaction,state) {
+    const call={from:transaction.from,to:transaction.to,value:transaction.value,data:transaction.data};
+    const estimates=await Promise.all(rpcUrls.map(async url=>{
+      const [gas,price]=await Promise.all([
+        callRpc('eth_estimateGas',[call,state.at],url),callRpc('eth_gasPrice',[],url)
+      ]);
+      const units=quantity(gas),perUnit=quantity(price);
+      if(units<=0n||perUnit<=0n)throw Error('approval-estimate-invalid');
+      return units*perUnit;
+    }));
+    return estimates.reduce((highest,estimate)=>estimate>highest?estimate:highest);
+  }
   async function simulateSwap({transaction,calldataHash,gross,expiresAt,previewClock}) {
     const state=await snapshot();
     quoteWindow(expiresAt,{machine:state.machine,block:state.blockMs,textile:previewClock},now());
@@ -212,7 +224,7 @@ export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now,seconda
     const [primary,secondary]=await Promise.all(rpcUrls.map(url=>recordedTransaction(hash,url)));
     if(primary.status!=='observed'||secondary.status!=='observed')return {kind:'live-read-only',status:'unresolved'};
     const fields=['hash','chainId','from','to','nonce','value','input','gas','maxFeePerGas','type','feeCurrency','blockHash','blockNumber'];
-    const receiptFields=['status','blockHash','blockNumber','transactionHash','gasUsed','effectiveGasPrice'];
+    const receiptFields=['status','blockHash','blockNumber','transactionHash','gasUsed','effectiveGasPrice','type','l1Fee','operatorFeeScalar','operatorFeeConstant'];
     const logFields=['address','topics','data','removed','transactionHash','blockHash','blockNumber','logIndex'];
     const same=(a,b,keys)=>keys.every(key=>JSON.stringify(a?.[key]??null)===JSON.stringify(b?.[key]??null));
     if(!same(primary.transaction,secondary.transaction,fields)||!same(primary.receipt,secondary.receipt,receiptFields)||
@@ -252,6 +264,6 @@ export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now,seconda
       venue.buyAmount!==decoded.credit||venue.feeAmount!==amount(expected.feeAmount)) throw Error('textile-status-mismatch');
     return decoded;
   }
-  return Object.freeze({preview,snapshot,simulateSwap,recordedTransaction,crossRecordedTransaction,verifyRecordedSwap,textileStatus,reconcileClaimRetention,reconcileRecordedSwap});
+  return Object.freeze({preview,snapshot,estimateApproval,simulateSwap,recordedTransaction,crossRecordedTransaction,verifyRecordedSwap,textileStatus,reconcileClaimRetention,reconcileRecordedSwap});
 }
 

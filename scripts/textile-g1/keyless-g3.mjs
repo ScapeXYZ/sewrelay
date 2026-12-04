@@ -1,4 +1,5 @@
 import { openHandoff, ownerProofFresh, quoteWindow } from './handoff.mjs';
+import { assessRecordedFee } from './read-only.mjs';
 import { clocksSafe, reviewPromptFee } from './lifecycle.mjs';
 
 const endpoint='https://api.textilecredit.com/v2/rfq/request';
@@ -7,7 +8,7 @@ const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.toLowerCase()===b.
 const check=(ok,reason)=>{if(!ok)throw Error(reason);};
 
 export function offlineKeylessG3({root,chainObservation,recoverSigner,transport,storeClaim,
-  route,proofs,approvalData,quotePlan,digestCalldata,digestProof,simulateSwap,exposeSwap=false,loadClaim,reconcileStatus,reconcileSwap,readSnapshot,readRecorded,verifySwapReceipt,authorizeTerminal,transactionDigest,verificationNow=Date.now}) {
+  route,proofs,approvalData,quotePlan,digestCalldata,digestProof,simulateSwap,exposeSwap=false,loadClaim,reconcileStatus,reconcileSwap,readSnapshot,readRecorded,estimateApproval,verifySwapReceipt,authorizeTerminal,transactionDigest,verificationNow=Date.now}) {
   check([chainObservation,recoverSigner,transport,storeClaim].every(adapter=>typeof adapter==='function'),'offline-adapter-required');
   const liveOwner=typeof authorizeTerminal==='function';
   const journal=openHandoff(root,{offline:true,liveOwner});
@@ -71,6 +72,13 @@ export function offlineKeylessG3({root,chainObservation,recoverSigner,transport,
     check(same(snapshot.reactor,raw.reactor),'approval-precondition');
     return wireTx(raw);
   }
+  async function screenedApproval() {
+    const snapshot=await readSnapshot();
+    const transaction=approvalCandidate(snapshot);
+    const estimate=await estimateApproval(transaction,snapshot);
+    check(typeof estimate==='bigint'&&estimate>0n&&estimate<=caps.G2,'approval-estimate-ceiling');
+    return {transaction,estimateWei:String(estimate),limitWei:String(caps.G2)};
+  }
   function feeObservation(state,observation) {
     const tx=observation.transaction;
     check(tx?.hash===state.txHash&&tx.type==='0x2'&&(tx.feeCurrency===null||tx.feeCurrency===undefined)&&
@@ -100,6 +108,10 @@ export function offlineKeylessG3({root,chainObservation,recoverSigner,transport,
       tx.value!=='0x0'||digestCalldata(tx.input)!==binding.calldataHash)return {status:'transaction-mismatch-hold',fee};
     if(receipt.status!=='0x1')return {status:'receipt-failed-hold',fee};
     if(state.pending==='G2'){
+      const actual=assessRecordedFee(tx,receipt);
+      if(actual.status!=='observed')return {status:'actual-fee-unverified-hold',fee};
+      fee.actualFeeWei=String(actual.wei);
+      if(actual.wei>caps.G2)return {status:'fee-deviation-hold',fee};
       const {nonce}=binding;
       await observe(state.txHash,nonce);
       journal.reconcile('G2',{verified:true,hash:state.txHash,outcome:'confirmed',allowance:'1000000',approvalNonce:nonce});
@@ -127,18 +139,18 @@ export function offlineKeylessG3({root,chainObservation,recoverSigner,transport,
       return exclusive(async()=>{
         authorized('G2',input);
         check(liveOwner&&!journal.state.pending&&!journal.state.done.length,'approval-unavailable');
-        const transaction=approvalCandidate(await readSnapshot());
-        return {transaction,authorization:terminal('G2',transactionDigest(transaction))};
+        const estimate=await screenedApproval();
+        return {...estimate,authorization:terminal('G2',transactionDigest(estimate.transaction))};
       });
     },
     approve(input){
       return exclusive(async()=>{
         authorized('G2',input);
         check(liveOwner&&!journal.state.pending&&!journal.state.done.length,'approval-unavailable');
-        const transaction=approvalCandidate(await readSnapshot());
+        check(input.ownerFeeReview===true,'approval-fee-review-required');
+        const {transaction}=await screenedApproval();
         const digest=transactionDigest(transaction);
         check(input.digest===digest,'transaction-binding');
-        reviewPromptFee('approval',input.prompt);
         consume('G2',digest);
         journal.activate('G2',input.confirmation,input.revision,{binding:{nonce:Number(transaction.nonce),
           calldataHash:digestCalldata(transaction.data),limitWei:String(caps.G2)}});

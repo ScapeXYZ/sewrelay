@@ -351,9 +351,10 @@ const ownerPage=`<form id="owner-gates"><h2>Keyless owner controls</h2>
 <time id="proof-time"></time><pre id="terminal-command"></pre><pre id="displayed-transaction"></pre><pre id="typed-proof"></pre>
 <button type="button" data-owner-action="sign">Sign the displayed proof</button>
 <button type="button" data-owner-action="expire">Check expired quote</button>
-<label>Fee in wei <input name="fee-wei" inputmode="numeric"></label>
-<label>Redacted fee evidence SHA-256 <input name="fee-proof"></label>
-<label><input type="checkbox" name="fee-confirmed"> I reviewed the fee ceiling</label>
+<label>Swap fee in wei <input name="fee-wei" inputmode="numeric"></label>
+<label>Redacted swap fee evidence SHA-256 <input name="fee-proof"></label>
+<label><input type="checkbox" name="fee-confirmed"> I reviewed the swap fee ceiling</label>
+<label><input type="checkbox" name="approval-fee-review"> I will reject Rabby's approval if its maximum total fee is unclear or exceeds 0.05 CELO.</label>
 <button type="button" data-owner-action="approvalPreview">Review approval</button><button type="button" data-owner-action="approve">Open approval</button><button type="button" data-owner-action="swapPreview">Review swap transaction</button><button type="button" data-owner-action="swap">Open swap</button>
 <output id="owner-result" aria-live="polite"></output></form>`;
 const evidenceReasons=new Set('clock-skew expiry proof-input quote-expiry unsupported-calldata existing-attribution order-binding simulation-failed gas-ceiling attribution-mismatch rate-limited authentication-failed insufficient-funds venue-unavailable no-quote quote-shape transaction-binding quote-amount quote-price unsafe-allowance nonce-mismatch unknown-broadcast receipt-mismatch status-mismatch invalid-fixture reactor-mismatch single-order-required'.split(' '));
@@ -412,7 +413,7 @@ export async function startLiveOwner(args,{alchemyKey,terminal,terminalStreams,t
     ...(now?{now}:{})});
   const flow=createOfflineKeylessG3({root,vault:privateVault,statusAdapter:readers,fetchResponse:send,exposeSwap:true,
     authorizeTerminal:binding=>ownerTerminal.consume(binding),readSnapshot:readers.snapshot,
-    readRecorded:readers.crossRecordedTransaction,verifySwapReceipt:readers.verifyRecordedSwap,simulateSwap:readers.simulateSwap,
+    readRecorded:readers.crossRecordedTransaction,verifySwapReceipt:readers.verifyRecordedSwap,simulateSwap:readers.simulateSwap,estimateApproval:readers.estimateApproval,
     recoverSigner,verificationNow:now,
     chainObservation:async hash=>{
       const [receipt,snapshot,preview]=await Promise.all([readers.crossRecordedTransaction(hash),readers.snapshot(),readers.preview()]);
@@ -492,7 +493,7 @@ if(document.querySelector('#owner-gates'))bindOwnerPage(document,discovery.walle
         const live=mode==='live-owner';
         const keys={status:'action',prepare:'action,confirmation,revision',request:'action,confirmation,digest,nonce,revision,signature',
           swap:live?'action,confirmation,digest,prompt,revision':'action,confirmation,prompt,revision',swapHash:'action,confirmation,hash,revision',
-          ...(live?{approvalPreview:'action,confirmation,revision',approve:'action,confirmation,digest,prompt,revision',
+          ...(live?{approvalPreview:'action,confirmation,revision',approve:'action,confirmation,digest,ownerFeeReview,revision',
             approvalHash:'action,confirmation,hash,revision',expire:'action,confirmation,revision',swapPreview:'action,confirmation,revision',permit:'action,confirmation,digest,revision'}:{})};
         const {action,...fields}=input??{};
         if(!Object.hasOwn(keys,action)||Object.keys(input).sort().join(',')!==keys[action])
@@ -501,7 +502,7 @@ if(document.querySelector('#owner-gates'))bindOwnerPage(document,discovery.walle
           let summary,proof,transaction,authorization;
           if(action==='approvalPreview'||action==='swapPreview'){
             const preview=await (action==='approvalPreview'?ownerFlow.prepareApproval(fields):ownerFlow.previewSwap(fields));
-            ({transaction,authorization}=preview);summary={status:'transaction-preview'};
+            ({transaction,authorization}=preview);summary={status:'transaction-preview',...(action==='approvalPreview'?{rpcExecutionEstimateWei:preview.estimateWei,limitWei:preview.limitWei,feeSource:'RPC estimate only. Review the final maximum total fee in Rabby.'}:{})};
           }
           if(action==='approve')({transaction,...summary}=await ownerFlow.approve(fields));
           if(action==='approvalHash')summary=await ownerFlow.recordApprovalHash(fields);
