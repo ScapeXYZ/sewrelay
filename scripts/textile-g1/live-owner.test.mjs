@@ -71,6 +71,8 @@ async function harness(t,variant='baseline'){
   const f=fixture(variant);
   if(variant==='multiple')f.response.body.data.quote.orders.push(f.response.body.data.quote.orders[0]);
   f.response.body.data.quote.spender=variant==='spender'?f.account.sellToken:f.account.reactor;
+  if(variant==='null-order')f.response.body.data.quote.orders[0]=null;
+  if(variant==='missing-claim')delete f.response.body.data.claimToken;
   if(variant==='reactor')f.response.body.data.quote.reactor=f.account.sellToken;
   const root=mkdtempSync(join(tmpdir(),'sewrelay-live-owner-'));
   const operator=terminalHarness();t.after(operator.close);
@@ -115,6 +117,7 @@ async function harness(t,variant='baseline'){
           quoteRequests.push(JSON.parse(payload));
           if(dropResponse){res.destroy();return;}
           const response=quoteError??f.response;
+          if(variant==='post-rfq-observation')refuseObservations=true;
           quoteError=null;res.statusCode=response.http;res.end(JSON.stringify(response.body));return;
         }
         assert.equal(req.url,'/v2/rfq/rfq_fixture_only');
@@ -169,6 +172,7 @@ async function harness(t,variant='baseline'){
   });
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
   t.after(()=>{server.closeAllConnections();server.close();});
+  let blockedQuoteFile;
   const adapters={alchemyKey:"synthetic-alchemy-test",terminal:operator.terminal,now:()=>when,recoverSigner:async()=>wallet,
     transport:async(url,options)=>{
       const target=new URL(url);
@@ -176,7 +180,14 @@ async function harness(t,variant='baseline'){
         ...options,headers:{...Object.fromEntries(new Headers(options.headers)),'x-fixture-host':target.host},signal:AbortSignal.timeout(2500)});
       return new Response(raw.body,{status:raw.status,headers:raw.headers});
     },
-    vault:{putForRun(run,attempt,id,claim){claims.set(run+':'+attempt,{id,claim});if(interruptClaim)throw Error('fixture crash after claim');},
+    vault:{putForRun(run,attempt,id,claim){claims.set(run+':'+attempt,{id,claim});
+      if(variant==='quote-write'){
+        const dir=join(root,'keyless-live');
+        const next=readdirSync(dir).filter(name=>/^\d+\.json$/.test(name)).length+1;
+        blockedQuoteFile=join(dir,String(next).padStart(6,'0')+'.json');
+        mkdirSync(blockedQuoteFile);
+      }
+      if(interruptClaim)throw Error('fixture crash after claim');},
       getForRun(run,attempt){return claims.get(run+':'+attempt);},expireForRun(){throw Error('unexpected expiry');}}
   };
   async function open(mode='--live-owner'){
@@ -250,6 +261,7 @@ async function harness(t,variant='baseline'){
     return app.request('request',{...fields,nonce:proof.proof.nonce,signature:signed});
   }
   return {open,approve,prove,auth,prompt,walletStub,operator,quoteRequests,hosts,claims,calls,root,
+    unblockQuoteWrite:()=>{if(blockedQuoteFile)rmdirSync(blockedQuoteFile);},
     refuseTextileStatus:()=>{refuseTextileStatus=true;},refuseObservations:()=>{refuseObservations=true;},
     blockCompletion:(block=true)=>{blockCompletionWrite=block;},observations:()=>readCount,
     setSwapReceipt:fields=>Object.assign(receipts.get(swap),fields),setAttributes:value=>{attributes=value;},setApprovalReceipt:fields=>Object.assign(receipts.get(approval),fields),setGasPrice:value=>{rpcGasPrice=value;},mutateFee:fee=>{maxFee=fee;},setQuoteError:error=>{quoteError=error;},revert:()=>{simulateRevert=true;},
@@ -328,6 +340,27 @@ for(const [variant,reason] of Object.entries({reactor:'reactor-mismatch',spender
     assert.equal(h.quoteRequests.length,1);
     const {body}=await app.request('status');
     assert.equal((await app.request('swapPreview',h.auth(body,'G4'))).status,409);
+  });
+}
+
+for(const [variant,reason] of Object.entries({
+  'null-order':'order-binding','quote-write':'quote-record-failed',
+  'missing-claim':'quote-claim-invalid','post-rfq-observation':'approval-observation-unavailable'
+})){
+  test('G3 reports sanitized diagnostics for '+variant,async t=>{
+    const h=await harness(t,variant);
+    const app=await h.open();
+    await h.approve(app);
+    const result=await h.prove(app);
+    h.unblockQuoteWrite();
+    assert.deepEqual(result,{status:409,body:{error:reason}});
+    assert.equal(h.quoteRequests.length,1);
+    if(variant!=='missing-claim'){
+      const status=await app.request('status');
+      assert.equal(status.body.summary.status,'quoted');
+      assert.equal(status.body.summary.reviewOnly,true);
+      assert.equal((await app.request('swapPreview',h.auth(status.body,'G4'))).status,409);
+    }
   });
 }
 

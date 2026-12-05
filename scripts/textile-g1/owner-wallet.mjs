@@ -280,7 +280,18 @@ export function bindOwnerPage(document,getWallet,call,{live=false,s1=false}={}) 
         'proof-signer-invalid':'The signature did not verify for the expected wallet.',
         'proof-signature-invalid':'The signature format was refused.',
         'approval-observation-unavailable':'The approval, RPC state or indicative preview could not be verified.',
-        'approval-observation-invalid':'The approval or current chain observation failed validation.'
+        'approval-observation-invalid':'The approval or current chain observation failed validation.',
+        'clock-skew':'The quote review clocks disagree. Read run status.',
+        'deadline-unverified':'The quote deadlines could not be bound to verified evidence. Read run status.',
+        'order-binding':'The quote does not match the encoded order. Read run status.',
+        'unsupported-calldata':'The quote calldata could not be verified. Read run status.',
+        'quote-plan-failed':'The quote plan could not be verified. Read run status.',
+        'quote-observation-failed':'The post-quote observation failed. Read run status.',
+        'quote-record-failed':'The quote was not recorded successfully. Read run status.',
+        'quote-claim-invalid':'The RFQ response did not contain valid claim metadata. Read run status.',
+        'claim-storage-failed':'The RFQ claim could not be stored. Read run status.',
+        'rfq-outcome-unknown':'The RFQ outcome is unknown. Read run status.',
+        'rfq-outcome-unverified':'The RFQ response could not be verified. Read run status.'
       };
       result.textContent=error.code===4001?'Rabby rejected the request. Read status before any further action.':
         (Object.hasOwn(messages,error.message)?messages[error.message]:'Action stopped. Review run status before doing anything else.');

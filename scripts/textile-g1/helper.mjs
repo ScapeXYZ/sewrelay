@@ -76,11 +76,12 @@ function decodeSwap(data,q,now) {
   const makerNonces=new Set();
   for(const [index,signed] of orders.entries()) {
     const slice=q.orders[index];
-    check(hex(signed.sig)&&same(signed.order,slice.encodedOrder)&&same(signed.sig,slice.signature),'order-binding');
+    check(slice&&hex(signed.sig)&&same(signed.order,slice.encodedOrder)&&same(signed.sig,slice.signature),'order-binding');
     let order;
-    try { [order]=v.decodeAbiParameters(orderType,signed.order); }
-    catch {throw new Stop('unsupported-calldata');}
-    check(same(v.encodeAbiParameters(orderType,[order]),signed.order),'unsupported-calldata');
+    try {
+      [order]=v.decodeAbiParameters(orderType,signed.order);
+      check(same(v.encodeAbiParameters(orderType,[order]),signed.order),'unsupported-calldata');
+    } catch {throw new Stop('unsupported-calldata');}
     const {info,input,outputs}=order;
     check(same(info.reactor,reactor)&&same(info.swapper,slice.maker)&&!same(info.swapper,wallet)&&!same(info.swapper,v.zeroAddress)&&
       same(info.additionalValidationContract,v.zeroAddress)&&info.additionalValidationData==='0x'&&
@@ -137,7 +138,8 @@ export function prepareApproval(account,cleanup=false) {
 const quoteFailureCodes=new Set([
   'rate-limited','authentication-failed','insufficient-funds','venue-unavailable','no-quote','quote-shape',
   'reactor-mismatch','spender-mismatch','single-order-required','transaction-binding','quote-amount',
-  'quote-price','quote-expiry','unsupported-calldata','order-binding','existing-attribution','attribution-mismatch'
+  'quote-price','quote-expiry','unsupported-calldata','order-binding','existing-attribution','attribution-mismatch',
+  'clock-skew','deadline-unverified','quote-plan-failed'
 ]);
 function validateFirmQuote(response,preview,now) {
   if(response.http===429) throw new Stop('rate-limited');
@@ -175,8 +177,10 @@ function validateFirmQuote(response,preview,now) {
 function makeQuotePlan(response,preview,now,nonce) {
   const {d,q,tagged,gross,buyAmount,fee}=validateFirmQuote(response,preview,now);
   const unsigned={type:'eip1559',chainId:chain,from:wallet,to:reactor,value:'0x0',data:tagged,nonce};
-  return bindQuoteEvidence({unsigned,gross,buyAmount,fee,rateRay:q.rateRay,calldataHash:v.keccak256(tagged)},
-    d.rfqId,expiry(q.expiresAt),expiry(q.latestOrderDeadline));
+  const expiresAt=expiry(q.expiresAt),latestOrderDeadline=expiry(q.latestOrderDeadline);
+  const plan={unsigned,gross,buyAmount,fee,rateRay:q.rateRay,calldataHash:v.keccak256(tagged)};
+  try {return bindQuoteEvidence(plan,d.rfqId,expiresAt,latestOrderDeadline);}
+  catch {throw new Stop('deadline-unverified');}
 }
 export function review(s) {
   const now=clocks(s);
@@ -206,7 +210,10 @@ export function createOfflineKeylessG3(options) {
     recoverSigner:options.recoverSigner??v.recoverTypedDataAddress,
     proofs,
     approvalData:nonce=>({from:wallet,to:sell,reactor,value:'0x0',data:tagTransaction(approvalData(cap)),nonce}),
-    quotePlan:(response,preview,clock,nonce)=>makeQuotePlan(response,preview,clocks({clock}),nonce)
+    quotePlan:(response,preview,clock,nonce)=>{
+      try {return makeQuotePlan(response,preview,clocks({clock}),nonce);}
+      catch(error){throw error instanceof Stop?error:new Stop('quote-plan-failed');}
+    }
   });
 }
 
@@ -565,7 +572,9 @@ if(document.querySelector('#owner-gates'))bindOwnerPage(document,discovery.walle
           const allowed=['approval-event-invalid','swap-fee-review-required','proof-expired','proof-future-dated','proof-clock-disagreement','proof-stale','proof-attempt-limit','firm-request-limit','proof-recovery-ineligible',
             'terminal-authorization-required','activation-denied','proof-display-mismatch','proof-not-authorized',
             'proof-signer-invalid','proof-signature-invalid','approval-observation-unavailable','approval-observation-invalid'];
-          const quoteReason=action==='request'&&error instanceof Stop&&quoteFailureCodes.has(error.message);
+          const quoteReason=action==='request'&&((error instanceof Stop&&quoteFailureCodes.has(error.message))||
+            ['rfq-outcome-unknown','rfq-outcome-unverified','quote-claim-invalid','claim-storage-failed',
+              'quote-observation-failed','quote-record-failed'].includes(error?.message));
           return json(409,{error:live&&(quoteReason||allowed.includes(error?.message))?error.message:'owner-action-stopped'});
         }
       }

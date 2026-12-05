@@ -351,9 +351,16 @@ export function offlineKeylessG3({root,chainObservation,recoverSigner,transport,
           typeof data.rfqId==='string'&&/^rfq_[A-Za-z0-9_-]{1,256}$/.test(data.rfqId),'quote-claim-invalid');
         try{await storeClaim(data.rfqId,data.claimToken,state.runId,journal.state.firmRequests);}
         catch{throw Error('claim-storage-failed');}
-        const fresh=await observe(state.approvalHash,state.approvalNonce);
+        let fresh;
+        try {fresh=await observe(state.approvalHash,state.approvalNonce);}
+        catch(error){
+          if(['approval-observation-unavailable','approval-observation-invalid','approval-event-invalid',
+            'proof-clock-disagreement'].includes(error?.message))throw error;
+          throw Error('quote-observation-failed');
+        }
         const verified=quotePlan(response,fresh.preview,fresh.clock,fresh.nonce);
-        journal.recordQuote(verified);
+        try {journal.recordQuote(verified);}
+        catch {throw Error('quote-record-failed');}
         plan=verified;
         return {status:'quoted',calldataHash:verified.calldataHash};
       });
