@@ -8,8 +8,8 @@ Reads Textile's public indicative preview on Celo mainnet. No firm quote, no swa
 
 Preview values cannot change saved conversion estimates, policy results or sourcing confirmation. Sourcing confirmation records a decision without authorizing money movement. Supplier payment is unavailable and recipient wallet control remains unverified.
 
-- **Textile.** The application shows a public indicative rate. The owner-local direct-execution helper passed offline verification, but pre-execution RPC checks failed. Direct execution is closed for this release. No conversion or supplier payment was executed. [Release outcome](docs/textile-release-outcome.md)
-- **AI.** Fixture extraction is available. Live provider adapters and exact-source grounding are implemented and offline-tested. The live trials did not meet acceptance, and the hosted workflow is fixture-only. Unrecognized or rejected suggestions go to manual entry. [Evaluation evidence](docs/evidence/ai-eval)
+- **Textile.** The application shows a public indicative rate. The owner-local helper passed offline verification and the final dual-RPC preflight. A tagged 1 USDT approval and subsequent allowance revocation were confirmed on Celo mainnet. No conversion or supplier payment was executed. Direct execution is closed for this release. [Release outcome](docs/textile-release-outcome.md)
+- **AI.** Fixture extraction is available. One controlled synthetic OpenAI evaluation passed with six of six grounded values matching the answer key. The owner reviewed the persisted values through read-only SQL, not the application review screen. This does not establish broader live acceptance. The hosted workflow remains fixture-only with manual fallback. [Evaluation evidence](docs/evidence/ai-eval)
 - **Altana.** Provisioning is excluded. The pinned SDK produced an EIP-7702 authorization with wildcard chain ID 0, outside the approved chain-scoping requirement. [Provisioning findings](docs/evidence/m1/provisioning-chain-scope.md)
 - **Pilot.** The [outreach record](docs/pilot/outreach-log.md) has no recorded entries. No independent pilot, transaction, or verified commercial outcome was secured.
 

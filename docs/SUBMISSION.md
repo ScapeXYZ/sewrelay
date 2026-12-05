@@ -8,12 +8,27 @@ Reads Textile's public indicative preview on Celo mainnet. No firm quote, no swa
 
 All demonstration orders and quotations are synthetic. A sourcing confirmation records a decision without authorizing money movement. Supplier payments are unavailable, and recipient wallet control remains unverified.
 
-- **Textile.** The owner-local keyless helper passed G1 and offline verification. Both three-sample pre-execution RPC diagnostics failed the one-block agreement guard. Direct execution is closed for this release. No conversion or supplier payment was executed. Tier 2 settlement remains roadmap only. [Release outcome](textile-release-outcome.md) · [Publication manifest](evidence/tier-one-execution.json)
-- **AI.** The deployed experience is fixture-only with manual fallback. The live adapters and exact-source workflow are implemented and offline-tested. Live acceptance remains pending after failed trials. [Evaluation evidence](evidence/ai-eval)
+- **Textile.** The owner-local keyless helper passed offline verification and the final dual-RPC preflight. A tagged 1 USDT approval succeeded on Celo mainnet. The subsequent recovery reached quoted status in review-only mode, but no executable firm quote was independently established. No swap or supplier payment was executed. The allowance was subsequently revoked. Direct execution is closed for this release. Tier 2 settlement remains roadmap only. [Release outcome](textile-release-outcome.md) | [Publication manifest](evidence/tier-one-execution.json)
+- **AI.** One controlled synthetic OpenAI evaluation passed with six of six grounded values matching the precommitted answer key. The owner reviewed the persisted values through read-only SQL, not the application review screen. The suggestion remains unaccepted in the application. This does not establish broader live acceptance. The hosted experience remains fixture-only with manual fallback. [Acceptance evidence](evidence/ai-eval/openai-b4-acceptance.md) | [Owner review](evidence/ai-eval/openai-b4-owner-review.md)
 - **Altana.** The pinned SDK returned a wildcard EIP-7702 authorization with chain ID 0. That exceeds the approved scope, so provisioning is excluded. [Chain-scope evidence](evidence/m1/provisioning-chain-scope.md)
 - **Outreach.** The [outreach log](pilot/outreach-log.md) contains no recorded entries. No independent pilot, independent transaction or verified commercial outcome was secured.
 
 Test activity by the project team. No independent user. Not a Textile-track qualification. Loops crediting of the tag is unconfirmed.
+
+## Team mainnet execution evidence
+
+| Activity | Verified outcome | Public receipt |
+| --- | --- | --- |
+| G2 tagged token approval | 1 USDT approved; block 84513354; fee 0.010790653953 CELO | [Approval](https://celoscan.io/tx/0x30b6bef5b6feb5f19d474147c7fd4eb4d2617be723548e6020288d1a1b74c25c) |
+| G3 recovery | Quoted status in review-only mode; no executable firm quote independently established | No onchain transaction |
+| G4 conversion | Not executed | None |
+| G5 supplier payment | Not executed | None |
+| G6 allowance cleanup | Successful untagged revocation; block 84529809; final allowance zero | [Revocation](https://celoscan.io/tx/0xe30d516eddf546dd912353ad20c4a6cfe9f5f00b710ceafea2ca27d6437f065c) |
+
+The G2 approval carried attribution code `celo_a320d50f98ec`. It was a token approval, not a stablecoin conversion. G6 was an untagged cleanup transaction.
+
+No independent recipient payout, qualifying corridor conversion, commercial outcome or independent traction was established. Reservation release was not independently verified.
+
 
 ## Identity evidence
 
@@ -29,7 +44,7 @@ The registration is identity evidence. It does not establish sponsor execution o
 
 Build with Node.js 24.14.1 and use PostgreSQL 16 with migrations 001–016 and 021 for the fixture-only review database. Follow the [README](../README.md) for restricted roles, account seeding, the offline suites and the production build. Use only clearly labeled synthetic data for the demo.
 
-Open / for the landing page, /login for the owner workspace, /judge/login for read-only synthetic access, /agent for the ERC-8004 identity, and /evidence for the independent-pilot disclosure, registration receipt and separate team execution panel. Use the [December 6 recording script](DEMO-DECEMBER-6.md). Keep live extraction conditional on acceptance. Show the Textile preview and the empty conversion evidence panel.
+Open / for the landing page, /login for the owner workspace, /judge/login for read-only synthetic access, /agent for the ERC-8004 identity, and /evidence for the independent-pilot disclosure, registration receipt and separate team execution panel. Use the [December 6 recording script](DEMO-DECEMBER-6.md). Live extraction remains disabled in the hosted application. Show the Textile preview and the empty conversion evidence panel.
 
 ## External market context
 
