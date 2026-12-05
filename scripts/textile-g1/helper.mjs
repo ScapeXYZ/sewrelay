@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { approvedTransport, terminalInterlock } from './terminal-authorization.mjs';
+import { alchemyRpc, alchemyTransport } from './alchemy-rpc.mjs';
 import { claimVault } from './claim-vault.mjs';
 import { recordedPreview, validatePreview, readOnlyAdapters } from './read-only.mjs';
 import { clocksSafe, reviewPromptFee } from './lifecycle.mjs';
@@ -342,17 +343,21 @@ for(const button of document.querySelectorAll('button[data-step]')){
 show();`;
 const ownerBrowser=readFileSync(new URL('./owner-wallet.mjs',import.meta.url),'utf8');
 const walletPage='<section aria-label="Wallet discovery"><h2>Choose a wallet</h2><p>Announced metadata is not proof of identity.</p><div id="wallet-providers"></div><button type="button" id="wallet-connect" disabled>Connect</button><p>Connect gives this helper permission to see your address.</p><p id="connection" aria-live="polite"></p></section>';
-const ownerPage=`<form id="owner-gates"><h2>Keyless owner controls</h2>
+const ownerPage=s1=>`<form id="owner-gates"><h2>Keyless owner controls</h2>
 <label>Type REVIEW, gate and run ID <input name="owner-confirmation" autocomplete="off"></label>
 <input name="owner-revision" type="hidden" value="0">
 <button type="button" data-owner-action="status">Read status</button>
 <button type="button" data-owner-action="prepare">Review proof</button>
+<button type="button" data-owner-action="recoveryPreview">Review one-time G3 recovery</button>
+<button type="button" data-owner-action="recoverProof">Record authorized G3 recovery</button>
 <time id="proof-time"></time><pre id="terminal-command"></pre><pre id="displayed-transaction"></pre><pre id="typed-proof"></pre>
 <button type="button" data-owner-action="sign">Sign the displayed proof</button>
 <button type="button" data-owner-action="expire">Check expired quote</button>
-<label>Fee in wei <input name="fee-wei" inputmode="numeric"></label>
-<label>Redacted fee evidence SHA-256 <input name="fee-proof"></label>
-<label><input type="checkbox" name="fee-confirmed"> I reviewed the fee ceiling</label>
+${s1?'<label><input type="checkbox" name="s1-swap-fee-review"> I will reject the Rabby swap if its maximum total fee is unclear or exceeds 0.20 CELO.</label>':''}
+<label>Swap fee in wei <input name="fee-wei" inputmode="numeric"></label>
+<label>Redacted swap fee evidence SHA-256 <input name="fee-proof"></label>
+<label><input type="checkbox" name="fee-confirmed"> I reviewed the swap fee ceiling</label>
+<label><input type="checkbox" name="approval-fee-review"> I will reject Rabby's approval if its maximum total fee is unclear or exceeds 0.05 CELO.</label>
 <button type="button" data-owner-action="approvalPreview">Review approval</button><button type="button" data-owner-action="approve">Open approval</button><button type="button" data-owner-action="swapPreview">Review swap transaction</button><button type="button" data-owner-action="swap">Open swap</button>
 <output id="owner-result" aria-live="polite"></output></form>`;
 const evidenceReasons=new Set('clock-skew expiry proof-input quote-expiry unsupported-calldata existing-attribution order-binding simulation-failed gas-ceiling attribution-mismatch rate-limited authentication-failed insufficient-funds venue-unavailable no-quote quote-shape transaction-binding quote-amount quote-price unsafe-allowance nonce-mismatch unknown-broadcast receipt-mismatch status-mismatch invalid-fixture reactor-mismatch single-order-required'.split(' '));
@@ -395,9 +400,11 @@ function openJournal(root) {
 }
 const liveActions=new Set(['proof','firm','approve','broadcast','payment','cleanup','sign']);
 const liveStartup=Symbol('live-owner-cli');
-export async function startLiveOwner(args,{terminal,transport,vault,recoverSigner,now}={}) {
-  check(Array.isArray(args)&&args.length===2&&args[0]==='--live-owner'&&isAbsolute(args[1]),'live-cli-flag-required');
-  const ownerTerminal=terminal??terminalInterlock();
+export async function startLiveOwner(args,{alchemyKey,terminal,terminalStreams,transport,vault,recoverSigner,now}={}) {
+  check(Array.isArray(args)&&args.length===2&&['--live-owner','--live-owner-s1'].includes(args[0])&&isAbsolute(args[1]),'live-cli-flag-required');
+  const s1=args[0]==='--live-owner-s1';
+  const rpcSend=alchemyTransport(alchemyKey,transport);
+  const ownerTerminal=terminal??terminalInterlock(terminalStreams);
   const root=realpathSync(args[1]);
   const checkout=realpathSync(new URL('../..',import.meta.url));
   const relation=relative(checkout,root);
@@ -405,10 +412,12 @@ export async function startLiveOwner(args,{terminal,transport,vault,recoverSigne
   const slot=createHash('sha256').update(root.toLowerCase()).digest('hex').slice(0,32);
   const privateVault=vault??claimVault(join(tmpdir(),'sewrelay-g1-vault-'+slot),{initialize:true});
   const send=approvedTransport(transport);
-  const readers=createReadOnlyAdapters({transport:send,...(now?{now}:{})});
-  const flow=createOfflineKeylessG3({root,vault:privateVault,statusAdapter:readers,fetchResponse:send,exposeSwap:true,
+  const readers=createReadOnlyAdapters({secondaryRpc:alchemyRpc,
+    transport:(url,options)=>new URL(url).origin==='https://api.textilecredit.com'?send(url,options):rpcSend(url,options),
+    ...(now?{now}:{})});
+  const flow=createOfflineKeylessG3({root,s1,offerTerminal:binding=>ownerTerminal.offer(binding),vault:privateVault,statusAdapter:readers,fetchResponse:send,exposeSwap:true,
     authorizeTerminal:binding=>ownerTerminal.consume(binding),readSnapshot:readers.snapshot,
-    readRecorded:readers.crossRecordedTransaction,verifySwapReceipt:readers.verifyRecordedSwap,simulateSwap:readers.simulateSwap,
+    readRecorded:readers.crossRecordedTransaction,verifySwapReceipt:readers.verifyRecordedSwap,simulateSwap:readers.simulateSwap,estimateApproval:readers.estimateApproval,
     recoverSigner,verificationNow:now,
     chainObservation:async hash=>{
       const [receipt,snapshot,preview]=await Promise.all([readers.crossRecordedTransaction(hash),readers.snapshot(),readers.preview()]);
@@ -416,6 +425,11 @@ export async function startLiveOwner(args,{terminal,transport,vault,recoverSigne
       return {receipt,snapshot,preview:{...preview,at:preview.machine},
         clock:{machine,block:snapshot.blockMs,textile:preview.textile}};
     }});
+  if(s1){
+    check(existsSync(join(root,'keyless-live','run.json')),'approval-reference-required');
+    const source=openHandoff(root,{offline:true,liveOwner:true}).state;
+    await flow.importApproval(source);
+  }
   const app=await start({root,mode:'live-owner',ownerFlow:flow,startup:liveStartup});
   return {...app,terminal:ownerTerminal};
 }
@@ -458,13 +472,17 @@ export async function start({root=mkdtempSync(join(tmpdir(),'sewrelay-g1-')),sam
         return res.end(ownerBrowser+`
 const session=document.querySelector('meta[name=session]').content;
 const live= ${JSON.stringify(mode==='live-owner')};
+const s1= ${JSON.stringify(ownerFlow?.s1===true)};
 const discovery=bindWalletDiscovery(document,window);
 if(document.querySelector('#owner-gates'))bindOwnerPage(document,discovery.wallet,async(action,input)=>{
   const response=await fetch('/owner-action',{method:'POST',headers:{'content-type':'application/json','x-sewrelay-session':session},
     body:JSON.stringify({action,...input})});
-  if(!response.ok)throw Error('owner-action-stopped');
+  if(!response.ok){
+    const result=await response.json().catch(()=>null);
+    throw Error(result?.error??'owner-action-stopped');
+  }
   return response.json();
-},{live});
+},{live,s1});
 `);
       }
       if(req.method==='GET'&&req.url==='/ui.js') {
@@ -473,7 +491,7 @@ if(document.querySelector('#owner-gates'))bindOwnerPage(document,discovery.walle
       if(req.method==='GET'&&req.url==='/') {
         res.writeHead(200,{...headers,'content-type':'text/html; charset=utf-8'});
         const reviewControls=handoff?'<section><h2>Handoff review</h2><p>Type REVIEW followed by the gate and run ID shown below. This records review intent only.</p><label for="gate">Gate</label> <select id="gate"><option>G2</option><option>G3</option><option>G4</option><option>G5</option><option>G6</option></select> <label for="confirmation">Confirmation</label> <input id="confirmation" autocomplete="off"> <button id="handoff-review">Record review</button></section>':'';
-        return res.end('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="session" content="'+token+'"><title>SewRelay Textile G1</title><main><h1>SewRelay Textile G1</h1><p>'+ (mode==='live-owner'?'Live owner mode. Each wallet stage requires terminal authorization.':mode==='live-read-only'?'Read-only chain and indicative preview. Live wallet actions are locked.':'Synthetic fixture only. Live wallet actions are locked.') +'</p>'+walletPage+(mode==='live-owner'?'':mode==='live-read-only'?'<button data-step="inspect">Check chain and preview</button>':'<button data-step="review">Review fixture</button> <button data-step="reconcile">Reconcile fixture</button>')+reviewControls+(ownerFlow?ownerPage:'')+'<pre aria-live="polite"></pre></main><script src="/ui.js"></script>'+'<script type="module" src="/owner.js"></script></html>');
+        return res.end('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="session" content="'+token+'"><title>SewRelay Textile G1</title><main><h1>SewRelay Textile G1</h1><p>'+ (mode==='live-owner'?'Live owner mode. Each wallet stage requires terminal authorization.':mode==='live-read-only'?'Read-only chain and indicative preview. Live wallet actions are locked.':'Synthetic fixture only. Live wallet actions are locked.') +'</p>'+walletPage+(mode==='live-owner'?'':mode==='live-read-only'?'<button data-step="inspect">Check chain and preview</button>':'<button data-step="review">Review fixture</button> <button data-step="reconcile">Reconcile fixture</button>')+reviewControls+(ownerFlow?ownerPage(ownerFlow.s1):'')+'<pre aria-live="polite"></pre></main><script src="/ui.js"></script>'+'<script type="module" src="/owner.js"></script></html>');
       }
       if(req.method!=='POST'||!['/step','/handoff','/owner-action'].includes(req.url)) return json(404,{error:'not-found'});
       if(req.headers.origin!==origin||!authenticated) return json(403,{error:'local-request-required'});
@@ -487,30 +505,45 @@ if(document.querySelector('#owner-gates'))bindOwnerPage(document,discovery.walle
       if(req.url==='/owner-action'){
         const live=mode==='live-owner';
         const keys={status:'action',prepare:'action,confirmation,revision',request:'action,confirmation,digest,nonce,revision,signature',
-          swap:live?'action,confirmation,digest,prompt,revision':'action,confirmation,prompt,revision',swapHash:'action,confirmation,hash,revision',
-          ...(live?{approvalPreview:'action,confirmation,revision',approve:'action,confirmation,digest,prompt,revision',
-            approvalHash:'action,confirmation,hash,revision',expire:'action,confirmation,revision',swapPreview:'action,confirmation,revision',permit:'action,confirmation,digest,revision'}:{})};
+          swap:ownerFlow?.s1?'action,confirmation,digest,ownerFeeReview,revision':live?'action,confirmation,digest,prompt,revision':'action,confirmation,prompt,revision',swapHash:'action,confirmation,hash,revision',
+          ...(live?{approvalPreview:'action,confirmation,revision',approve:'action,confirmation,digest,ownerFeeReview,revision',
+            approvalHash:'action,confirmation,hash,revision',expire:'action,confirmation,revision',swapPreview:'action,confirmation,revision',permit:'action,confirmation,digest,revision',recoveryPreview:'action,confirmation,revision',recoverProof:'action,confirmation,digest,revision'}:{})};
         const {action,...fields}=input??{};
         if(!Object.hasOwn(keys,action)||Object.keys(input).sort().join(',')!==keys[action])
           return json(400,{error:'invalid-request'});
+        function wireProof(typed){
+          const wire=JSON.stringify({...typed,types:{EIP712Domain:[
+            {name:'name',type:'string'},{name:'version',type:'string'},{name:'chainId',type:'uint256'}],...typed.types}});
+          return {wire,digest:ownerFlow.proofDigest(JSON.parse(wire)),nonce:typed.message.nonce};
+        }
         try {
           let summary,proof,transaction,authorization;
           if(action==='approvalPreview'||action==='swapPreview'){
             const preview=await (action==='approvalPreview'?ownerFlow.prepareApproval(fields):ownerFlow.previewSwap(fields));
-            ({transaction,authorization}=preview);summary={status:'transaction-preview'};
+            ({transaction,authorization}=preview);summary={status:'transaction-preview',...(action==='approvalPreview'?{rpcExecutionEstimateWei:preview.estimateWei,limitWei:preview.limitWei,feeSource:'RPC estimate only. Review the final maximum total fee in Rabby.'}:preview.fee??{})};
           }
           if(action==='approve')({transaction,...summary}=await ownerFlow.approve(fields));
           if(action==='approvalHash')summary=await ownerFlow.recordApprovalHash(fields);
-          if(action==='permit')summary=await ownerFlow.permitProof(fields);
+          if(action==='recoveryPreview'){
+            authorization=await ownerFlow.previewProofRecovery(fields);
+            summary={status:'recovery-review',limit:'One additional signature opportunity and at most one firm RFQ'};
+          }
+          if(action==='recoverProof')summary=await ownerFlow.grantProofRecovery(fields);
+          if(action==='permit'){
+            const {typed,...result}=await ownerFlow.permitProof(fields);
+            summary=result;
+            if(typed)proof=wireProof(typed);
+          }
           if(action==='expire')summary={status:'retry-wait',retryAt:await ownerFlow.scheduleExpiry(fields)};
           if(action==='status')summary=await ownerFlow.status();
           if(action==='prepare'){
             const typed=await ownerFlow.prepareProof(fields);
-            const wire=JSON.stringify({...typed,types:{EIP712Domain:[
-              {name:'name',type:'string'},{name:'version',type:'string'},{name:'chainId',type:'uint256'}],...typed.types}});
-            proof={wire,digest:ownerFlow.proofDigest(JSON.parse(wire)),nonce:typed.message.nonce};
-            summary={status:'proof-ready',issuedAtUtc:new Date(typed.message.issuedAt).toISOString()};
-            if(live)authorization={gate:'G3',runId:ownerFlow.state.runId,revision:ownerFlow.state.revision,digest:proof.digest};
+            if(typed.arming)summary={status:'proof-armed',code:typed.code,digest:typed.digest};
+            else{
+              proof=wireProof(typed);
+              summary={status:'proof-ready',issuedAtUtc:new Date(typed.message.issuedAt).toISOString()};
+              if(live)authorization={gate:'G3',runId:ownerFlow.state.runId,revision:ownerFlow.state.revision,digest:proof.digest};
+            }
           }
           if(action==='request')summary=await ownerFlow.request(fields);
           if(action==='swap'){
@@ -520,7 +553,12 @@ if(document.querySelector('#owner-gates'))bindOwnerPage(document,discovery.walle
           if(action==='swapHash')summary=await ownerFlow.recordSwapHash(fields);
           return json(200,{runId:ownerFlow.state.runId,revision:ownerFlow.state.revision,
             summary:{runId:ownerFlow.state.runId,...summary},...(proof?{proof}:{}),...(transaction?{transaction}:{}),...(authorization?{authorization}:{})});
-        }catch{return json(409,{error:'owner-action-stopped'});}
+        }catch(error){
+          const allowed=['approval-event-invalid','swap-fee-review-required','proof-expired','proof-future-dated','proof-clock-disagreement','proof-stale','proof-attempt-limit','firm-request-limit','proof-recovery-ineligible',
+            'terminal-authorization-required','activation-denied','proof-display-mismatch','proof-not-authorized',
+            'proof-signer-invalid','proof-signature-invalid','approval-observation-unavailable','approval-observation-invalid'];
+          return json(409,{error:live&&allowed.includes(error?.message)?error.message:'owner-action-stopped'});
+        }
       }
       if(req.url==='/handoff'){
         if(!input||Object.keys(input).sort().join(',')!=='confirmation,gate,revision'||
@@ -568,9 +606,7 @@ if(document.querySelector('#owner-gates'))bindOwnerPage(document,discovery.walle
 if(process.argv[1]&&pathToFileURL(realpathSync(process.argv[1])).href===import.meta.url){
   const args=process.argv.slice(2);
   if(args[0]==='--live-owner'){
-    const server=await startLiveOwner(args);
-    process.stdout.write('Live owner: '+server.url+'\nPrivate state: '+server.root+'\n');
-    try{await server.terminal.run();}finally{await server.close();}
+    throw Error('Use the Windows secure Alchemy launcher for live-owner mode.');
   }else{
   const handoffReview=args[0]==='--handoff-review'&&args.length<=2;
   const mode=handoffReview||args.length===1&&args[0]==='--read-only'?'live-read-only':'synthetic-fixture';

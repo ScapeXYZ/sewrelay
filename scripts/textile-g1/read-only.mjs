@@ -1,8 +1,8 @@
 import { clockDriftMs } from './lifecycle.mjs';
 import { quoteWindow } from './handoff.mjs';
 
-const rpcUrls=['https://celo-rpc.publicnode.com','https://forno.celo.org'];
-const previewUrl='https://api.textilecredit.com/v2/rfq/preview';
+export const publicNodeRpc='https://celo-rpc.publicnode.com';
+export const textilePreviewUrl='https://api.textilecredit.com/v2/rfq/preview';
 export const recordedPreview=Object.freeze({
   sellAmount:'1000000',buyAmount:'1440703952',feeAmount:'199',takerPays:'1000000',rateRay:'693967000376493726727835'
 });
@@ -30,15 +30,35 @@ const quantity=(s)=> {
   return BigInt(s);
 };
 const hexData=(s,bytes)=>typeof s==='string'&&/^0x(?:[a-f0-9]{2})*$/i.test(s)&&(bytes===undefined||s.length===2+bytes*2);
-export function assessRecordedFee(transaction,receipt) {
-  // Only assess native Celo EIP-1559 receipts with explicit fee components.
+const operatorFields=['operatorFeeScalar','operatorFeeConstant'];
+const operatorFieldsOmitted=receipt=>operatorFields.every(field=>!Object.hasOwn(receipt,field));
+
+function zeroJovianOperatorInput(block,canonical) {
+  const attributes=block?.transactions?.[0];
+  const input=lc(attributes?.input);
+  if(!canonical||lc(block?.hash)!==lc(canonical.hash)||block.number!==canonical.number||
+    attributes?.type!=='0x7e'||attributes.transactionIndex!=='0x0'||
+    lc(attributes.blockHash)!==lc(canonical.hash)||attributes.blockNumber!==canonical.number||
+    lc(attributes.from)!=='0xdeaddeaddeaddeaddeaddeaddeaddeaddead0001'||
+    lc(attributes.to)!=='0x4200000000000000000000000000000000000015'||
+    !hexData(input,178)||!input.startsWith('0x3db6be2b'))return null;
+  // Jovian L1 attributes encode the scalar at bytes 164–167 and constant at 168–175.
+  return /^0{24}$/.test(input.slice(330,354))?input:null;
+}
+
+export function assessRecordedFee(transaction,receipt,{canonicalZeroOperatorFee=false}={}) {
   if(transaction.type!=='0x2'||receipt.type!=='0x2'||(transaction.feeCurrency!==null&&transaction.feeCurrency!==undefined)||
-    (receipt.l1Fee===null||receipt.l1Fee===undefined)||(receipt.operatorFeeScalar===null||receipt.operatorFeeScalar===undefined)||(receipt.operatorFeeConstant===null||receipt.operatorFeeConstant===undefined)) return {status:'unverified'};
-  const used=quantity(receipt.gasUsed),price=quantity(receipt.effectiveGasPrice);
+    typeof receipt.l1Fee!=='string')return {status:'unverified'};
+  const used=quantity(receipt.gasUsed),price=quantity(receipt.effectiveGasPrice),l1=quantity(receipt.l1Fee);
   if(used===0n||used>quantity(transaction.gas)||price>quantity(transaction.maxFeePerGas)) throw Error('receipt-fee-binding');
+  if(operatorFieldsOmitted(receipt)){
+    if(transaction.chainId!=='0xa4ec'||!canonicalZeroOperatorFee||l1!==0n)return {status:'unverified'};
+    return {status:'observed',wei:used*price};
+  }
   // A nonzero scalar needs the active fork formula. Refuse to infer it from a receipt.
-  if(quantity(receipt.operatorFeeScalar)!==0n) return {status:'unverified'};
-  return {status:'observed',wei:used*price+quantity(receipt.l1Fee)+quantity(receipt.operatorFeeConstant)};
+  if(operatorFields.some(field=>typeof receipt[field]!=='string')||quantity(receipt.operatorFeeScalar)!==0n)
+    return {status:'unverified'};
+  return {status:'observed',wei:used*price+l1+quantity(receipt.operatorFeeConstant)};
 }
 
 export function reservationExpiry(latestOrderDeadline,observedAt) {
@@ -92,7 +112,8 @@ async function boundedJson(response) {
   }
   try{return JSON.parse(Buffer.concat(parts).toString('utf8'));}catch{throw Error('upstream-format');}
 }
-export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now}) {
+export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now,secondaryRpc='https://forno.celo.org'}) {
+  const rpcUrls=[publicNodeRpc,secondaryRpc];
   let id=0;
   const {encodeFunctionData,decodeFunctionResult,parseAbi}=viem;
   const abi=parseAbi(['function balanceOf(address owner) view returns (uint256)',
@@ -113,9 +134,21 @@ export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now}) {
     if(!hexData(result,32))throw Error('rpc-contract-result');
     return decodeFunctionResult({abi,functionName,data:result});
   }
-  async function snapshot() {
-    const heads=await Promise.all(rpcUrls.map(url=>callRpc('eth_getBlockByNumber',['latest',false],url)));
+  async function snapshot({onHeads}={}) {
+    const measurements=await Promise.all(rpcUrls.map(async url=>{
+      const start=performance.now();
+      const head=await callRpc('eth_getBlockByNumber',['latest',false],url);
+      return {head,durationMs:Math.round(performance.now()-start)};
+    }));
+    const heads=measurements.map(({head})=>head);
     const heights=heads.map(head=>quantity(head?.number));
+    onHeads?.(heads.map((head,index)=>({
+      host:new URL(rpcUrls[index]).hostname,
+      height:String(heights[index]),
+      hash:hexData(head.hash,32)?head.hash:null,
+      timestampMs:typeof head.timestamp==='string'&&/^0x[0-9a-f]{1,10}$/i.test(head.timestamp)?Number(BigInt(head.timestamp))*1000:null,
+      durationMs:measurements[index].durationMs,
+    })));
     const low=heights[0]<heights[1]?heights[0]:heights[1];
     if(heights.some(height=>height-low>1n))throw Error('rpc-head-disagreement');
     const at='0x'+low.toString(16);
@@ -148,7 +181,7 @@ export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now}) {
   }
   async function preview() {
     const begin=now();
-    const response=await transport(previewUrl,{method:'POST',redirect:'error',headers:{'content-type':'application/json'},
+    const response=await transport(textilePreviewUrl,{method:'POST',redirect:'error',headers:{'content-type':'application/json'},
       body:JSON.stringify({chainId:Number(chain),sellToken,buyToken,sellAmount:'1000000'}),signal:AbortSignal.timeout(5000)});
     const {data}=await boundedJson(response);
     if(data?.status!=='preview')throw Error('preview-unavailable');
@@ -157,7 +190,19 @@ export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now}) {
       Math.max(machine,textile)-Math.min(begin,textile)>clockDriftMs)throw Error('clock-skew');
     return {kind:'live-read-only',...validatePreview(data),feeAmount:data.feeAmount,takerPays:data.takerPays,rateRay:data.rateRay,machine,textile,source:'http-date'};
   }
-  async function simulateSwap({transaction,calldataHash,gross,expiresAt,previewClock}) {
+  async function estimateApproval(transaction,state) {
+    const call={from:transaction.from,to:transaction.to,value:transaction.value,data:transaction.data};
+    const estimates=await Promise.all(rpcUrls.map(async url=>{
+      const [gas,price]=await Promise.all([
+        callRpc('eth_estimateGas',[call,state.at],url),callRpc('eth_gasPrice',[],url)
+      ]);
+      const units=quantity(gas),perUnit=quantity(price);
+      if(units<=0n||perUnit<=0n)throw Error('approval-estimate-invalid');
+      return units*perUnit;
+    }));
+    return estimates.reduce((highest,estimate)=>estimate>highest?estimate:highest);
+  }
+  async function simulateSwap({transaction,calldataHash,gross,expiresAt,previewClock,prepareFee=false}) {
     const state=await snapshot();
     quoteWindow(expiresAt,{machine:state.machine,block:state.blockMs,textile:previewClock},now());
     if(typeof gross!=='bigint'||gross<=0n||gross>1000000n||state.allowance!==1000000n||state.token<gross||state.celo<900000000000000000n||
@@ -175,9 +220,11 @@ export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now}) {
     const gas=quantity(await callRpc('eth_estimateGas',[call,state.at]));
     const price=quantity(await callRpc('eth_gasPrice'));
     if(gas<=0n||price<=0n||gas*price>250000000000000000n)throw Error('gas-ceiling');
+    const priority=prepareFee?quantity(await callRpc('eth_maxPriorityFeePerGas')):null;
+    if(prepareFee&&!(priority>0n&&priority<price))throw Error('gas-ceiling');
     // Execution estimate only. Future prompts remain subject to the owner's final Rabby review.
     return {kind:'live-read-only',gas,price,nonce:state.nonce,blockHash:state.blockHash,
-      executionEstimateWei:gas*price,allInVerified:false,calldataHash:computedHash};
+      executionEstimateWei:gas*price,priority,allInVerified:false,calldataHash:computedHash};
   }
   async function recordedTransaction(hash,rpcUrl=rpcUrls[0]) {
     const rpc=(method,params)=>callRpc(method,params,rpcUrl);
@@ -195,17 +242,24 @@ export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now}) {
       quantity(block.number)!==quantity(receipt.blockNumber)) return {kind:'live-read-only',status:'unresolved'};
     return {kind:'live-read-only',status:'observed',transaction,receipt,canonicalBlock:{hash:block.hash,number:block.number}};
   }
-  async function crossRecordedTransaction(hash) {
+  async function crossRecordedTransaction(hash,{corroborateOperatorFees=false}={}) {
     const [primary,secondary]=await Promise.all(rpcUrls.map(url=>recordedTransaction(hash,url)));
     if(primary.status!=='observed'||secondary.status!=='observed')return {kind:'live-read-only',status:'unresolved'};
     const fields=['hash','chainId','from','to','nonce','value','input','gas','maxFeePerGas','type','feeCurrency','blockHash','blockNumber'];
-    const receiptFields=['status','blockHash','blockNumber','transactionHash','gasUsed','effectiveGasPrice'];
+    const receiptFields=['status','blockHash','blockNumber','transactionHash','gasUsed','effectiveGasPrice','type','l1Fee','operatorFeeScalar','operatorFeeConstant'];
     const logFields=['address','topics','data','removed','transactionHash','blockHash','blockNumber','logIndex'];
     const same=(a,b,keys)=>keys.every(key=>JSON.stringify(a?.[key]??null)===JSON.stringify(b?.[key]??null));
     if(!same(primary.transaction,secondary.transaction,fields)||!same(primary.receipt,secondary.receipt,receiptFields)||
       !Array.isArray(primary.receipt.logs)||primary.receipt.logs.length!==secondary.receipt.logs?.length||
       primary.receipt.logs.some((log,index)=>!same(log,secondary.receipt.logs[index],logFields)))throw Error('rpc-receipt-disagreement');
-    return primary;
+    if(!corroborateOperatorFees||primary.transaction.chainId!=='0xa4ec'||primary.transaction.type!=='0x2'||
+      ![primary,secondary].every(observation=>operatorFieldsOmitted(observation.receipt)))return primary;
+    try{
+      const canonical=primary.canonicalBlock;
+      const blocks=await Promise.all(rpcUrls.map(url=>callRpc('eth_getBlockByNumber',[canonical.number,true],url)));
+      const inputs=blocks.map(block=>zeroJovianOperatorInput(block,canonical));
+      return {...primary,canonicalZeroOperatorFee:inputs[0]!==null&&inputs[0]===inputs[1]};
+    }catch{return primary;}
   }
   function verifyRecordedSwap(observation,expected) {
     return decodeRecordedSwap(observation,expected,{viem,tags});
@@ -239,6 +293,6 @@ export function readOnlyAdapters({viem,tags,transport=fetch,now=Date.now}) {
       venue.buyAmount!==decoded.credit||venue.feeAmount!==amount(expected.feeAmount)) throw Error('textile-status-mismatch');
     return decoded;
   }
-  return Object.freeze({preview,snapshot,simulateSwap,recordedTransaction,crossRecordedTransaction,verifyRecordedSwap,textileStatus,reconcileClaimRetention,reconcileRecordedSwap});
+  return Object.freeze({preview,snapshot,estimateApproval,simulateSwap,recordedTransaction,crossRecordedTransaction,verifyRecordedSwap,textileStatus,reconcileClaimRetention,reconcileRecordedSwap});
 }
 

@@ -1,4 +1,6 @@
+import { randomBytes } from 'node:crypto';
 import { openHandoff, ownerProofFresh, quoteWindow } from './handoff.mjs';
+import { assessRecordedFee } from './read-only.mjs';
 import { clocksSafe, reviewPromptFee } from './lifecycle.mjs';
 
 const endpoint='https://api.textilecredit.com/v2/rfq/request';
@@ -7,11 +9,13 @@ const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.toLowerCase()===b.
 const check=(ok,reason)=>{if(!ok)throw Error(reason);};
 
 export function offlineKeylessG3({root,chainObservation,recoverSigner,transport,storeClaim,
-  route,proofs,approvalData,quotePlan,digestCalldata,digestProof,simulateSwap,exposeSwap=false,loadClaim,reconcileStatus,reconcileSwap,readSnapshot,readRecorded,verifySwapReceipt,authorizeTerminal,transactionDigest,verificationNow=Date.now}) {
+  s1=false,offerTerminal,route,proofs,approvalData,quotePlan,digestCalldata,digestProof,simulateSwap,exposeSwap=false,loadClaim,reconcileStatus,reconcileSwap,readSnapshot,readRecorded,estimateApproval,verifySwapReceipt,authorizeTerminal,transactionDigest,verificationNow=Date.now}) {
   check([chainObservation,recoverSigner,transport,storeClaim].every(adapter=>typeof adapter==='function'),'offline-adapter-required');
   const liveOwner=typeof authorizeTerminal==='function';
-  const journal=openHandoff(root,{offline:true,liveOwner});
+  const journal=openHandoff(root,{offline:true,liveOwner,s1});
   let challenge=null;
+  let armed=null;
+  let preparedSwap=null;
   let plan=null;
   let busy=false;
 
@@ -27,9 +31,10 @@ export function offlineKeylessG3({root,chainObservation,recoverSigner,transport,
   async function observe(hash,nonce) {
     let observation;
     try{observation=await chainObservation(hash);}
-    catch{throw Error('approval-observation-unavailable');}
+    catch(error){throw Error(s1&&error?.message==='clock-skew'?'proof-clock-disagreement':'approval-observation-unavailable');}
     const {receipt:observed,snapshot,clock,preview}=observation??{};
     const {transaction:tx,receipt,canonicalBlock}=observed??{};
+    if(s1)check(clock&&clocksSafe(clock),'proof-clock-disagreement');
     const expected=Number.isSafeInteger(nonce)&&nonce>=0&&nonce<Number.MAX_SAFE_INTEGER?approvalData(nonce):null;
     check(expected&&(liveOwner?observed?.kind==='live-read-only':observed?.mode==='synthetic')&&observed.status==='observed'&&receipt?.status==='0x1'&&
       same(tx?.hash,hash)&&same(receipt.transactionHash,hash)&&
@@ -45,15 +50,35 @@ export function offlineKeylessG3({root,chainObservation,recoverSigner,transport,
       /^0x[0-9a-f]{64}$/i.test(snapshot.blockHash)&&
       (snapshot.at!==receipt.blockNumber||same(snapshot.blockHash,receipt.blockHash))&&clock&&clocksSafe(clock),
       'approval-observation-invalid');
-    return {clock,preview,nonce:snapshot.nonce};
+    if(s1){
+      const topic=address=>'0x'+address.toLowerCase().slice(2).padStart(64,'0');
+      const approvalEvent='0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925';
+      check(Array.isArray(receipt.logs)&&receipt.logs.filter(log=>same(log.address,expected.to)&&log.removed===false&&
+        same(log.transactionHash,hash)&&same(log.blockHash,receipt.blockHash)&&log.blockNumber===receipt.blockNumber&&
+        Array.isArray(log.topics)&&log.topics.length===3&&same(log.topics[0],approvalEvent)&&same(log.topics[1],topic(expected.from))&&
+        same(log.topics[2],topic(expected.reactor))&&log.data==='0x'+'f4240'.padStart(64,'0')).length===1,'approval-event-invalid');
+    }
+    return {clock,preview,nonce:snapshot.nonce,celo:snapshot.celo};
   }
   function g3Eligible() {
     const state=journal.state;
     check(!state.g4Completion,'g4-terminal');
-    check(state.firmRequests<3,'firm-request-limit');
+    check(state.firmRequests<(state.proofRecovery?1:3),'firm-request-limit');
     check(state.approvalHash&&state.done.includes('G2'),'approval-required');
     check(!state.pending&&!state.done.includes('G3')&&!state.failed&&!state.paymentSkipped,'gate-order');
     return state;
+  }
+  function signingSlot(state) {
+    check(state.proofPrompts+state.signatureAttempts<(s1?2:state.proofRecovery?4:3),'proof-attempt-limit');
+  }
+  function recoveryBinding(input) {
+    authorized('G3-RECOVERY',input);
+    const state=g3Eligible();
+    check(liveOwner&&state.proofPrompts===3&&state.signatureAttempts===0&&state.firmRequests===0&&!state.proofRecovery,
+      'proof-recovery-ineligible');
+    const digest=transactionDigest({purpose:'One additional signature opportunity and one firm RFQ',
+      runId:state.runId,revision:state.revision,approvalHash:state.approvalHash,wallet:route.taker,chainId:route.chainId});
+    return terminal('G3-RECOVERY',digest);
   }
   const caps={G2:50000000000000000n,G4:250000000000000000n};
   const wireTx=tx=>({from:tx.from,to:tx.to,data:tx.data,value:tx.value,nonce:'0x'+tx.nonce.toString(16),chainId:'0xa4ec'});
@@ -71,16 +96,35 @@ export function offlineKeylessG3({root,chainObservation,recoverSigner,transport,
     check(same(snapshot.reactor,raw.reactor),'approval-precondition');
     return wireTx(raw);
   }
+  async function screenedApproval() {
+    const snapshot=await readSnapshot();
+    const transaction=approvalCandidate(snapshot);
+    const estimate=await estimateApproval(transaction,snapshot);
+    check(typeof estimate==='bigint'&&estimate>0n&&estimate<=caps.G2,'approval-estimate-ceiling');
+    return {transaction,estimateWei:String(estimate),limitWei:String(caps.G2)};
+  }
   function feeObservation(state,observation) {
     const tx=observation.transaction;
     check(tx?.hash===state.txHash&&tx.type==='0x2'&&(tx.feeCurrency===null||tx.feeCurrency===undefined)&&
       /^0x[0-9a-f]{1,64}$/.test(tx.gas)&&/^0x[0-9a-f]{1,64}$/.test(tx.maxFeePerGas)&&
       BigInt(tx.gas)>0n&&BigInt(tx.maxFeePerGas)>0n,'fee-observation-invalid');
     const limit=BigInt(state.intentBinding.limitWei);
-    const deviation=BigInt(tx.gas)*BigInt(tx.maxFeePerGas)>limit;
-    const event={gate:state.pending,hash:state.txHash,gas:tx.gas,maxFeePerGas:tx.maxFeePerGas,deviation};
-    if(!state.feeObservation[state.pending])journal.recordFee(event);
-    else check(state.feeObservation[state.pending].gas===tx.gas&&state.feeObservation[state.pending].maxFeePerGas===tx.maxFeePerGas,'fee-observation-invalid');
+    const reconcileFee=s1&&state.pending==='G4';
+    const actual=reconcileFee?assessRecordedFee(tx,observation.receipt,observation):null;
+    const actualFeeWei=actual?.status==='observed'?String(actual.wei):undefined;
+    const deviation=BigInt(tx.gas)*BigInt(tx.maxFeePerGas)>limit||
+      (reconcileFee&&(tx.gas!==state.intentBinding.gas||tx.maxFeePerGas!==state.intentBinding.maxFeePerGas||
+        (actualFeeWei!==undefined&&actual.wei>200000000000000000n)));
+    const event={gate:state.pending,hash:state.txHash,gas:tx.gas,maxFeePerGas:tx.maxFeePerGas,deviation,
+      ...(actualFeeWei!==undefined?{actualFeeWei}:{})};
+    const earlier=state.feeObservation[state.pending];
+    if(!earlier)journal.recordFee(event);
+    else {
+      check(earlier.gas===tx.gas&&earlier.maxFeePerGas===tx.maxFeePerGas&&
+        (earlier.actualFeeWei===undefined||earlier.actualFeeWei===actualFeeWei),'fee-observation-invalid');
+      if(reconcileFee&&earlier.actualFeeWei===undefined&&actualFeeWei!==undefined)
+        journal.reconcileSwapFee({hash:state.txHash,actualFeeWei,deviation});
+    }
     return {...event,limitWei:String(limit)};
   }
   function completedStatus(state) {
@@ -90,9 +134,10 @@ export function offlineKeylessG3({root,chainObservation,recoverSigner,transport,
     return {status,completion,fee:state.feeObservation.G4};
   }
   async function liveStatus(state) {
-    const observation=await readRecorded(state.txHash);
+    const observation=await readRecorded(state.txHash,{corroborateOperatorFees:state.pending==='G2'||s1});
     if(observation?.status!=='observed')return {status:'receipt-unresolved'};
     const fee=feeObservation(state,observation);
+    if(s1&&state.pending==='G4'&&fee.actualFeeWei===undefined&&!fee.deviation)return {status:'actual-fee-unverified-hold',fee};
     const {receipt,transaction:tx}=observation;
     const binding=state.intentBinding;
     if(fee.deviation)return {status:'fee-deviation-hold',fee};
@@ -100,6 +145,10 @@ export function offlineKeylessG3({root,chainObservation,recoverSigner,transport,
       tx.value!=='0x0'||digestCalldata(tx.input)!==binding.calldataHash)return {status:'transaction-mismatch-hold',fee};
     if(receipt.status!=='0x1')return {status:'receipt-failed-hold',fee};
     if(state.pending==='G2'){
+      const actual=assessRecordedFee(tx,receipt,observation);
+      if(actual.status!=='observed')return {status:'actual-fee-unverified-hold',fee};
+      fee.actualFeeWei=String(actual.wei);
+      if(actual.wei>caps.G2)return {status:'fee-deviation-hold',fee};
       const {nonce}=binding;
       await observe(state.txHash,nonce);
       journal.reconcile('G2',{verified:true,hash:state.txHash,outcome:'confirmed',allowance:'1000000',approvalNonce:nonce});
@@ -122,38 +171,92 @@ export function offlineKeylessG3({root,chainObservation,recoverSigner,transport,
       attributionCode:'celo_a320d50f98ec',textileStatus:venue?.status??'not read',verifiedAt:new Date(verificationNow()).toISOString()});
     return completedStatus(journal.state);
   }
+  function proofTime(challenge,clock) {
+    const machine=verificationNow();
+    check(clocksSafe({...clock,machine}),'proof-clock-disagreement');
+    const age=machine-challenge.issuedAt;
+    check(Number.isSafeInteger(age)&&age>=0,'proof-future-dated');
+    check(age<=50000,'proof-expired');
+    return machine;
+  }
   return Object.freeze({
+    s1,
+    importApproval(source){
+      return exclusive(async()=>{
+        check(s1&&source?.done.includes('G2')&&!source.pending&&!source.failed&&source.firmRequests===0&&hash(source.approvalHash),'approval-reference-invalid');
+        const state=journal.state;
+        if(state.revision!==0){
+          check(state.sourceRunId===source.runId&&state.approvalHash===source.approvalHash&&
+            state.approvalNonce===source.approvalNonce,'approval-reference-invalid');
+          return;
+        }
+        await observe(source.approvalHash,source.approvalNonce);
+        journal.recordApprovalReference(source.runId,source.approvalHash,source.approvalNonce);
+      });
+    },
     prepareApproval(input){
       return exclusive(async()=>{
         authorized('G2',input);
         check(liveOwner&&!journal.state.pending&&!journal.state.done.length,'approval-unavailable');
-        const transaction=approvalCandidate(await readSnapshot());
-        return {transaction,authorization:terminal('G2',transactionDigest(transaction))};
+        const estimate=await screenedApproval();
+        return {...estimate,authorization:terminal('G2',transactionDigest(estimate.transaction))};
       });
     },
     approve(input){
       return exclusive(async()=>{
         authorized('G2',input);
         check(liveOwner&&!journal.state.pending&&!journal.state.done.length,'approval-unavailable');
-        const transaction=approvalCandidate(await readSnapshot());
+        check(input.ownerFeeReview===true,'approval-fee-review-required');
+        const {transaction}=await screenedApproval();
         const digest=transactionDigest(transaction);
         check(input.digest===digest,'transaction-binding');
-        reviewPromptFee('approval',input.prompt);
         consume('G2',digest);
         journal.activate('G2',input.confirmation,input.revision,{binding:{nonce:Number(transaction.nonce),
           calldataHash:digestCalldata(transaction.data),limitWei:String(caps.G2)}});
         return {status:'approval-intent-recorded',transaction};
       });
     },
+    previewProofRecovery(input){
+      return exclusive(()=>recoveryBinding(input));
+    },
+    grantProofRecovery(input){
+      return exclusive(()=>{
+        const authorization=recoveryBinding(input);
+        check(input.digest===authorization.digest,'proof-display-mismatch');
+        consume('G3-RECOVERY',authorization.digest);
+        journal.recordProofRecovery(authorization.digest);
+        challenge=null;
+        return {status:'one-proof-recovery-authorized'};
+      });
+    },
     permitProof(input){
       return exclusive(async()=>{
         authorized('G3',input);
+        if(s1){
+          const state=g3Eligible();
+          signingSlot(state);
+          check(armed?.digest===input.digest&&armed?.revision===state.revision,'proof-display-mismatch');
+          consume('G3-SHORT',input.digest);
+          armed=null;
+          const {clock,celo}=await observe(state.approvalHash,state.approvalNonce);
+          check(celo>=900000000000000000n,'approval-precondition');
+          const mintTime=verificationNow();
+          check(Math.max(mintTime,clock.block,clock.textile)-Math.min(mintTime,clock.block,clock.textile)<=5000,
+            'proof-clock-disagreement');
+          const typed=proofs(mintTime);
+          journal.recordSignatureAttempt(digestProof(typed));
+          challenge={typed,runId:state.runId,revision:journal.state.revision,permitted:true};
+          return {status:'proof-permitted',typed};
+        }
         check(liveOwner&&challenge&&challenge.revision===journal.state.revision&&!challenge.permitted&&
           digestProof(challenge.typed)===input.digest,'proof-display-mismatch');
         const state=g3Eligible();
+        signingSlot(state);
         const {clock}=await observe(state.approvalHash,state.approvalNonce);
         check(ownerProofFresh(challenge.typed.message,clock),'proof-stale');
         consume('G3',input.digest);
+        journal.recordSignatureAttempt(input.digest);
+        challenge.revision=journal.state.revision;
         challenge.permitted=true;
         return {status:'proof-permitted'};
       });
@@ -162,8 +265,22 @@ export function offlineKeylessG3({root,chainObservation,recoverSigner,transport,
       return exclusive(async()=>{
         authorized('G4',input);
         check(liveOwner&&plan&&journal.state.done.includes('G3')&&!journal.state.pending&&!journal.state.g4Completion,'swap-review-unavailable');
-        const transaction=wireTx(plan.unsigned);
-        return {transaction,authorization:terminal('G4',transactionDigest(transaction))};
+        let transaction=wireTx(plan.unsigned);
+        let fee;
+        if(s1){
+          const state=journal.state;
+          const {clock}=await observe(state.approvalHash,state.approvalNonce);
+          const estimate=await simulateSwap({transaction:plan.unsigned,calldataHash:plan.calldataHash,gross:plan.gross,
+            expiresAt:state.quote.expiresAt,previewClock:clock.textile,prepareFee:true});
+          check(estimate.calldataHash===plan.calldataHash&&estimate.nonce===plan.unsigned.nonce&&
+            estimate.gas*estimate.price<=caps.G4,'gas-ceiling');
+          const hex=value=>'0x'+value.toString(16);
+          transaction={...transaction,type:'0x2',gas:hex(estimate.gas),maxFeePerGas:hex(estimate.price),maxPriorityFeePerGas:hex(estimate.priority)};
+          fee={gasLimit:String(estimate.gas),maxFeePerGas:String(estimate.price),
+            worstCaseWei:String(estimate.gas*estimate.price),preparedLimitWei:String(caps.G4),rabbyLimitWei:'200000000000000000'};
+          preparedSwap=transaction;
+        }
+        return {transaction,fee,authorization:terminal('G4',transactionDigest(transaction))};
       });
     },
     get state(){return journal.state;},
@@ -183,10 +300,18 @@ export function offlineKeylessG3({root,chainObservation,recoverSigner,transport,
       return exclusive(async()=>{
         authorized('G3',input);
         const state=g3Eligible();
-        const {clock}=await observe(state.approvalHash,state.approvalNonce);
+        const {clock,celo}=await observe(state.approvalHash,state.approvalNonce);
         check(state.retryAt===null||clock.machine>=state.retryAt,'retry-deadline');
+        if(liveOwner)signingSlot(state);
+        if(s1){
+          check(celo>=900000000000000000n,'approval-precondition');
+          const digest=transactionDigest({purpose:'G3 fresh proof',run:state.runId,revision:state.revision,
+            wallet:route.taker,chain:route.chainId,nonce:randomBytes(32).toString('hex')});
+          armed={digest,revision:state.revision};
+          return {arming:true,digest,code:offerTerminal(terminal('G3-SHORT',digest))};
+        }
         const typed=proofs(clock.machine);
-        journal.recordProofPrompt();
+        if(!liveOwner)journal.recordProofPrompt();
         challenge={typed,runId:state.runId,revision:journal.state.revision};
         return structuredClone(typed);
       });
@@ -207,8 +332,9 @@ export function offlineKeylessG3({root,chainObservation,recoverSigner,transport,
         catch{throw Error('proof-signer-invalid');}
         check(same(signer,route.taker),'proof-signer-invalid');
         const {clock}=await observe(state.approvalHash,state.approvalNonce);
-        check(ownerProofFresh(bound.typed.message,clock),'proof-stale');
-        journal.activate('G3',input.confirmation,input.revision,{clock,challenge:bound.typed.message,proofAuthorized:true});
+        const machine=s1?proofTime(bound.typed.message,clock):clock.machine;
+        if(!s1)check(ownerProofFresh(bound.typed.message,clock),'proof-stale');
+        journal.activate('G3',input.confirmation,input.revision,{clock:{...clock,machine},challenge:bound.typed.message,proofAuthorized:true});
         let response;
         try{
           response=await transport({method:'POST',url:endpoint,redirect:'error',body:{...route,
@@ -247,12 +373,14 @@ export function offlineKeylessG3({root,chainObservation,recoverSigner,transport,
         check(estimate?.calldataHash===plan.calldataHash&&estimate.nonce===tx.nonce,'simulation-unverified');
         const after=await observe(state.approvalHash,state.approvalNonce);
         check(after.nonce===tx.nonce,'simulation-nonce-mismatch');
-        const fee=reviewPromptFee('swap',input.prompt,150000000000000000n);
-        const transaction=wireTx(tx);
+        if(s1)check(input.ownerFeeReview===true&&preparedSwap&&BigInt(preparedSwap.gas)>=estimate.gas&&
+          BigInt(preparedSwap.maxFeePerGas)>=estimate.price,'swap-fee-review-required');
+        const fee=s1?BigInt(preparedSwap.gas)*BigInt(preparedSwap.maxFeePerGas):reviewPromptFee('swap',input.prompt,150000000000000000n);
+        const transaction=s1?preparedSwap:wireTx(tx);
         const digest=transactionDigest(transaction);
         if(liveOwner){check(input.digest===digest,'transaction-binding');consume('G4',digest);}
         journal.activate('G4',input.confirmation,input.revision,{...(liveOwner?{binding:{nonce:tx.nonce,
-          calldataHash:plan.calldataHash,limitWei:String(caps.G4)}}:{}),simulationHash:estimate.calldataHash,
+          calldataHash:plan.calldataHash,limitWei:String(caps.G4),...(s1?{gas:transaction.gas,maxFeePerGas:transaction.maxFeePerGas}:{})}}:{}),simulationHash:estimate.calldataHash,
           allowanceVerified:true,clock:after.clock,now:after.clock.machine});
         return {status:'offline-intent-recorded',calldataHash:plan.calldataHash,feeWei:fee.toString(),
           ...(exposeSwap?{transaction}:{}),...(liveOwner?{promptBefore:after.clock.machine+

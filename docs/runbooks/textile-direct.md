@@ -233,7 +233,7 @@ Only the owner launches live-owner mode from their own terminal. Codex and ChatG
 Set-Location -LiteralPath 'C:\dev\sewrelay'
 $state = Join-Path $env:LOCALAPPDATA 'SewRelay\textile-live-owner'
 New-Item -ItemType Directory -Path $state -Force | Out-Null
-node .\scripts\textile-g1\helper.mjs --live-owner $state
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\textile-g1\invoke-alchemy-read-only.ps1 -LiveOwner -StateDirectory $state
 ```
 
 Use the same state directory on restart. Open the printed loopback URL. Read status to obtain the current run ID, then type REVIEW G2, G3 or G4 followed by that run ID in the page. Review the exact transaction or typed proof. Type its displayed AUTHORIZE command in the terminal, then type the fresh CONFIRM challenge. Authorization expires after 120 seconds and is consumed once. For G3, aim to dispatch within 30 seconds of the displayed issuedAt and stop after 40 seconds. Approve only the actual Rabby prompt, for the expected account on Celo mainnet. Compare its final fee with the applicable ceiling and reject any discrepancy before signing.
@@ -257,3 +257,45 @@ For the separate owner-only observe check, start the helper with `node .\scripts
 Start with `node .\scripts\textile-g1\helper.mjs --read-only` and open the printed loopback page. Select a wallet explicitly even if only one is listed. Rabby documents rdns io.rabby. Announced name, rdns and per-session UUID are self-reported. Confirm the intended extension yourself. If there are no EIP-6963 announcements, select window.ethereum only if you recognize it as your intended wallet. The page labels this legacy discovery, less certain.
 
 Verify the displayed account is 0xfb156464412d4FB0b87802c9cfDb5833dd7C648d on Celo mainnet 42220. If the address is not shared, Connect requests permission for this helper to see your address. It never switches or adds a chain. If Connect changes the exposed accounts, or the provider changes accounts, chain, or disconnects, select the wallet again. Reloading clears the selection. Live mode uses the same explicit selection and rechecks the selected account and chain immediately before each authorized wallet prompt.
+
+### Owner-local Alchemy RPC diagnostic
+
+Separate read-only diagnostic branch, December 4, 2026. Alchemy documents a free-account Celo mainnet endpoint and bearer-header authentication. Use a dedicated Free app for Celo Mainnet from the Alchemy dashboard. The helper uses exactly https://celo-mainnet.g.alchemy.com/v2 with the credential in the Authorization header. The other destinations are PublicNode and Textile's existing public indicative preview. The key stays in this process and is never placed in the URL, environment, browser or evidence. [Alchemy Celo](https://www.alchemy.com/rpc/celo) · [Header-based authentication](https://www.alchemy.com/docs/how-to-use-api-keys-in-http-headers)
+
+Run from an interactive owner terminal after checking out the approved diagnostic branch:
+
+```powershell
+Set-Location -LiteralPath 'C:\dev\sewrelay'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\textile-g1\invoke-alchemy-read-only.ps1
+```
+
+Paste only the API key into the native PowerShell hidden prompt and press Enter. The launcher sends the exact key to Node over its private stdin pipe. Three paired snapshots start approximately ten seconds apart. Each uses the existing one-block, common-height, chain, state and clock guards. Any failure stops the run with a fixed error category and exit 1. Only three clean samples permit a fresh snapshot and one public indicative Textile preview. Save only the emitted JSON outside Git. This command does not launch the owner wallet flow or unlock execution.
+
+### Step 3B owner-local RPC transport
+
+[The accepted read-only observations](../textile-alchemy-rpc-acceptance.md) compared PublicNode with Alchemy. The same pair now serves the owner-local live coordinator. The Alchemy key stays in the exact RPC bearer header. Textile preview, firm RFQ and status use the separate Textile transport. Existing one-block, canonical block, nonce, fee, simulation, receipt and attribution checks still apply.
+
+Use the secure Windows launcher from a physical or attached interactive PowerShell console. For live-owner mode, leave stdin and stdout attached to that console. The launcher pipes the key privately into Node and the helper reopens the Windows console input for existing TTY authorizations. Do not pipe or redirect live-owner output. Opening the helper does not authorize a gate. Stop if console binding, RPC checks, wallet selection, the expected nonce or allowance, or a displayed wallet request cannot be verified. No execution is authorized by Step 3B implementation or the read-only acceptance.
+
+### G2 preliminary fee screening and Rabby confirmation
+
+Select the expected owner account on Celo and use **Review approval**. The helper displays the exact tagged approval and the higher execution-fee estimate from the two configured RPCs. The estimate excludes any additional network fee components, and it does not represent Rabby's final fee. An unavailable estimate or an estimate above 0.05 CELO blocks G2. The helper repeats the chain checks and fee screening before it records the approval intent.
+
+After separate G2 authorization, acknowledge the G2 fee instruction and open the approval. In Rabby, verify the exact 1.000000 USDt approval, reactor, Celo account and network, and maximum total fee. Reject an unclear maximum, a maximum above 0.05 CELO, or changed transaction details. This is a manual owner control. Capture a redacted screenshot while the actual Rabby prompt is open and before confirming, then keep it privately. The screenshot fields apply to the existing swap flow only. Never submit a second request after cancellation, a timeout or an uncertain wallet response. Read status and preserve the journal. A recorded hash is reconciled without replay. Missing all-in fee evidence or fee deviation holds G2 and blocks G3.
+
+### G3 unsigned review and legacy recovery
+
+Reviewing or refreshing the live proof displays a new challenge without spending a signature opportunity. The displayed digest binds the typed data, wallet, chain, random nonce and issuedAt. The terminal grant also binds the run and revision. The helper fsyncs a signature-attempt record before releasing the Rabby prompt, so a cancellation, crash or stale signature after permit still uses that opportunity. The 40-second window applies through dispatch. Review the fresh typed data, authorize its displayed digest and sign promptly. Do not reuse an old terminal grant or signature.
+
+The one-time legacy recovery applies only when G2 is confirmed, exactly three historical proof-prompt records exist, no new signature attempt exists, and no firm request was sent. The existing records continue to count conservatively. Under separate owner approval, type REVIEW G3-RECOVERY followed by the current run ID. Click Review one-time G3 recovery, then enter the displayed AUTHORIZE G3-RECOVERY command and terminal CONFIRM challenge. Click Record authorized G3 recovery once. This records a durable exception allowing one additional signature opportunity and at most one firm RFQ. It does not offer a wallet prompt or send a request. A recovered attempt that is rejected, expires after permit, or returns a venue error cannot be repeated on that run.
+
+Only with separate G3 execution approval, change the review phrase to REVIEW G3 and the same run ID, click Review proof, check the displayed proof, and authorize its fresh G3 digest in the terminal. Click Sign the displayed proof once. If Rabby rejects the request, the proof expires, a limit is reached, or the response is unknown, stop and preserve the journal. Reopening the helper restores durable counts and recovery authorization, but never a pending proof or an automatic resend.
+### S1 owner mode
+
+S1 requires the separate explicit `-LiveOwner -S1` launcher flags. Reuse the original state root. The helper imports the confirmed approval by reference into the separate keyless-s1 journal after verifying the canonical receipt, exact Approval event, tagged calldata and current allowance. The source journal stays read-only. G2 cannot execute in S1.
+
+For G3, select the configured Rabby account on Celo 42220, read the new run ID, and enter REVIEW G3 followed by that ID. Review proof runs preliminary checks and displays CONFIRM followed by the short, one-use terminal code. Enter that exact line in the helper terminal. Then select Sign the displayed proof. The helper re-observes the chain and indicative preview, requires at most five seconds of clock spread, mints the fresh typed proof, records the signing opportunity and opens the wallet review. Verify the exact typed payload in Rabby. Each signature uses one of two durable opportunities even if rejected or interrupted. Dispatch checks signer, clocks and proof age. The limit is 50 seconds from issuance. No more than three firm dispatches are permitted. Existing waits still apply and restart never resends.
+
+G4 requires separate approval, a fresh single-order quote, exact tagged simulation and at least 20 seconds remaining before opening Rabby. Review the prepared gas limit, max fee per gas and native CELO worst case (gas limit multiplied by max fee per gas under Celo's zero L1 and operator fees). The prepared ceiling is 0.25 CELO. Acknowledge the S1 fee instruction. Reject the actual Rabby prompt if its maximum is unclear or exceeds 0.20 CELO. Keep the redacted screenshot privately from the real prompt. S1 does not use the legacy screenshot fields to open the wallet. Reconcile the recorded hash only and stop on missing actual fee evidence, a parameter deviation, or a failed receipt or transfer check.
+
+Relevant specifications are [Textile Proof of Funds](https://docs.textilecredit.com/api/v2/authentication.html), [Textile RFQ](https://docs.textilecredit.com/api/v2/rfq.html), and [Celo transaction fees](https://docs.celo.org/operate/specification/transaction-fees). S1 requires independent review and separate execution authorization.

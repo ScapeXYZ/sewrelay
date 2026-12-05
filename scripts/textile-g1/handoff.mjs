@@ -43,9 +43,9 @@ export function retryDeadline(plan,requestCount,requestedAt) {
 
 // The keyless HTTP adapter receives no venue-authenticated caller continuity
 // observation. Local run IDs and caller-supplied identifiers never qualify.
-export function ownerProofFresh(challenge,clock) {
+export function ownerProofFresh(challenge,clock,maxAgeMs=40000) {
   return clocksSafe(clock)&&Number.isSafeInteger(challenge?.issuedAt)&&clock.machine>=challenge.issuedAt&&
-    clock.machine-challenge.issuedAt<=40000;
+    clock.machine-challenge.issuedAt<=maxAgeMs;
 }
 
 export function unsignedRetryAllowed() {
@@ -56,8 +56,8 @@ function allowed(s,gate) {
   if(s.g4Completion&&['G3','G4'].includes(gate))return false;
   if(s.pending||s.done.includes(gate))return false;
   switch(gate){
-    case 'G2': return s.done.length===0;
-    case 'G3': return s.done.includes('G2')&&!s.failed&&!s.paymentSkipped&&s.firmRequests<3;
+    case 'G2': return !s.s1&&s.done.length===0;
+    case 'G3': return s.done.includes('G2')&&!s.failed&&!s.paymentSkipped&&s.firmRequests<(s.proofRecovery?1:3);
     case 'G4': return s.done.includes('G3')&&!s.failed&&!s.paymentSkipped;
     case 'G5': return s.done.includes('G4')&&!s.failed&&!s.paymentSkipped;
     case 'G6': return s.allowance!=='0'&&(s.failed||s.paymentSkipped||s.done.includes('G5'));
@@ -69,13 +69,27 @@ function reduce(s,e) {
   fail(e?.revision===s.revision+1,'journal-revision');
   const next={...s,revision:e.revision};
   switch(e.type){
+    case 'g2-reference':
+      fail(s.s1&&s.revision===0&&exact(e,['revision','type','sourceRunId','hash','approvalNonce'])&&
+        uuid(e.sourceRunId)&&e.sourceRunId!==s.runId&&hash(e.hash)&&Number.isSafeInteger(e.approvalNonce)&&e.approvalNonce>=0,
+        'approval-reference-invalid');
+      return {...next,done:['G2'],approvalHash:e.hash,approvalNonce:e.approvalNonce,allowance:'1000000',sourceRunId:e.sourceRunId};
     case 'proof-prompt':
       fail(exact(e,['revision','type'])&&allowed(s,'G3')&&s.proofPrompts<3,'proof-prompt-limit');
       return {...next,proofPrompts:s.proofPrompts+1};
+    case 'proof-recovery':
+      fail(exact(e,['revision','type','digest'])&&hash(e.digest)&&allowed(s,'G3')&&
+        s.proofPrompts===3&&s.signatureAttempts===0&&s.firmRequests===0&&!s.proofRecovery,'proof-recovery-ineligible');
+      return {...next,proofRecovery:true};
+    case 'signature-attempt':
+      fail(exact(e,['revision','type','digest'])&&hash(e.digest)&&allowed(s,'G3')&&
+        s.proofPrompts+s.signatureAttempts<(s.s1?2:s.proofRecovery?4:3),'proof-attempt-limit');
+      return {...next,signatureAttempts:s.signatureAttempts+1};
     case 'intent':
       fail(exact(e,['revision','type','gate',...(Object.hasOwn(e,'dispatchedAt')?['dispatchedAt']:[]),...(Object.hasOwn(e,'binding')?['binding']:[])])&&allowed(s,e.gate),'gate-order');
       if(Object.hasOwn(e,'binding')) {
-        fail((e.gate==='G2'||e.gate==='G4')&&exact(e.binding,['nonce','calldataHash','limitWei'])&&
+        fail((e.gate==='G2'||e.gate==='G4')&&exact(e.binding,['nonce','calldataHash','limitWei',...(s.s1&&e.gate==='G4'?['gas','maxFeePerGas']:[])])&&
+          (!s.s1||e.gate!=='G4'||[e.binding.gas,e.binding.maxFeePerGas].every(value=>/^0x[1-9a-f][0-9a-f]{0,63}$/.test(value)))&&
           Number.isSafeInteger(e.binding.nonce)&&e.binding.nonce>=0&&hash(e.binding.calldataHash)&&/^[1-9][0-9]{0,17}$/.test(e.binding.limitWei),'transaction-binding');
       }
       if(Object.hasOwn(e,'dispatchedAt'))fail(e.gate==='G3'&&Number.isSafeInteger(e.dispatchedAt)&&e.dispatchedAt>=0,'dispatch-time');
@@ -84,12 +98,21 @@ function reduce(s,e) {
       fail(exact(e,['revision','type','gate','hash'])&&s.pending===e.gate&&e.gate!=='G3'&&!s.txHash&&hash(e.hash),'hash-binding');
       return {...next,txHash:e.hash};
     case 'fee-observation':
-      fail(exact(e,['revision','type','gate','hash','gas','maxFeePerGas','deviation'])&&s.txHash===e.hash&&
+      fail(exact(e,['revision','type','gate','hash','gas','maxFeePerGas','deviation',...(Object.hasOwn(e,'actualFeeWei')?['actualFeeWei']:[])])&&
+        (!Object.hasOwn(e,'actualFeeWei')||/^(0|[1-9][0-9]{0,23})$/.test(e.actualFeeWei))&&s.txHash===e.hash&&
         s.pending===e.gate&&s.intentBinding&&!s.feeObservation?.[e.gate]&&
         /^0x[0-9a-f]{1,64}$/.test(e.gas)&&/^0x[0-9a-f]{1,64}$/.test(e.maxFeePerGas)&&
         typeof e.deviation==='boolean','fee-observation-invalid');
       return {...next,feeObservation:{...s.feeObservation,[e.gate]:{hash:e.hash,gas:e.gas,maxFeePerGas:e.maxFeePerGas,
-        limitWei:s.intentBinding.limitWei,deviation:e.deviation}}};
+        limitWei:s.intentBinding.limitWei,deviation:e.deviation,...(Object.hasOwn(e,'actualFeeWei')?{actualFeeWei:e.actualFeeWei}:{})}}};
+    case 'g4-fee-reconciled': {
+      const observed=s.feeObservation.G4;
+      fail(s.s1&&s.pending==='G4'&&observed&&observed.hash===s.txHash&&observed.actualFeeWei===undefined&&
+        exact(e,['revision','type','hash','actualFeeWei','deviation'])&&e.hash===s.txHash&&
+        /^(0|[1-9][0-9]{0,23})$/.test(e.actualFeeWei)&&typeof e.deviation==='boolean'&&(!observed.deviation||e.deviation),
+        'fee-observation-invalid');
+      return {...next,feeObservation:{...s.feeObservation,G4:{...observed,actualFeeWei:e.actualFeeWei,deviation:e.deviation}}};
+    }
     case 'g4-completion': {
       const fee=s.feeObservation?.G4;
       fail(exact(e,['revision','type','runId','hash','blockNumber','sellAmount','buyAmount','gas','maxFeePerGas',
@@ -141,9 +164,9 @@ function writeExclusive(file,value) {
   finally {closeSync(fd);}
 }
 
-export function openHandoff(root,{offline=false,liveOwner=false}={}) {
+export function openHandoff(root,{offline=false,liveOwner=false,s1=false}={}) {
   const parent=realpathSync(root);
-  const dir=join(parent,liveOwner?'keyless-live':offline?'keyless-offline':'handoff');
+  const dir=join(parent,s1?'keyless-s1':liveOwner?'keyless-live':offline?'keyless-offline':'handoff');
   if(!existsSync(dir))mkdirSync(dir,{mode:0o700});
   fail(!lstatSync(dir).isSymbolicLink()&&realpathSync(dir)===dir,'journal-path');
   const identity=join(dir,'run.json');
@@ -156,8 +179,8 @@ export function openHandoff(root,{offline=false,liveOwner=false}={}) {
   };
   const id=read('run.json');
   fail(exact(id,['runId'])&&uuid(id.runId),'journal-identity');
-  let state={runId:id.runId,revision:0,pending:null,txHash:null,done:[],allowance:'0',failed:false,paymentSkipped:false,
-    firmRequests:0,proofPrompts:0,feeObservation:{},intentBinding:null,unknownUntil:null,retryAt:null,proofRetryUsed:false};
+  let state={s1,runId:id.runId,revision:0,pending:null,txHash:null,done:[],allowance:'0',failed:false,paymentSkipped:false,
+    firmRequests:0,proofPrompts:0,signatureAttempts:0,proofRecovery:false,feeObservation:{},intentBinding:null,unknownUntil:null,retryAt:null,proofRetryUsed:false};
   function refresh(){
     const files=readdirSync(dir).filter(name=>name!=='run.json'&&!/^\.g4-staged-[a-f0-9-]{36}$/.test(name)).sort();
     fail(files.length>=state.revision,'journal-file');
@@ -187,12 +210,15 @@ export function openHandoff(root,{offline=false,liveOwner=false}={}) {
       phase:state.g4Completion?'g4-completed':state.txHash?'recorded-hash-read-only':state.pending?
         (resumedPending?'unknown-outcome-hold':'review-held'):'review-ready'};},
     recordProofPrompt(){fail(offline,'activation-denied');append({type:'proof-prompt'});},
+    recordApprovalReference(sourceRunId,hash,approvalNonce){append({type:'g2-reference',sourceRunId,hash,approvalNonce});},
+    recordSignatureAttempt(digest){fail(liveOwner,'activation-denied');append({type:'signature-attempt',digest});},
+    recordProofRecovery(digest){fail(liveOwner,'activation-denied');append({type:'proof-recovery',digest});},
     activate(gate,confirmation,revision,review) {
       fail(gates.has(gate)&&revision===state.revision&&confirmation==='REVIEW '+gate+' '+state.runId&&
         allowed(state,gate),'activation-denied');
       if(gate==='G3'&&state.retryAt!==null){
         fail(review?.clock&&review.clock.machine>=state.retryAt&&review.proofAuthorized===true&&
-          (offline?ownerProofFresh(review.challenge,review.clock):proofIsFresh(review.challenge,review.clock))&&review.challenge.issuedAt>=state.retryAt,'fresh-proof-required');
+          (offline?ownerProofFresh(review.challenge,review.clock,s1?50000:40000):proofIsFresh(review.challenge,review.clock))&&review.challenge.issuedAt>=state.retryAt,'fresh-proof-required');
       }
       if(gate==='G4'){
         fail(review?.simulationHash===state.quote.calldataHash&&review.allowanceVerified===true,'simulation-unverified');
@@ -209,6 +235,7 @@ export function openHandoff(root,{offline=false,liveOwner=false}={}) {
         ...(offline&&Object.hasOwn(evidence,'approvalNonce')?{approvalNonce:evidence.approvalNonce}:{})});
     },
     completeG4(evidence){fail(liveOwner,'activation-denied');append({type:'g4-completion',...evidence});},
+    reconcileSwapFee(event){fail(liveOwner&&s1,'activation-denied');append({type:'g4-fee-reconciled',...event});},
     recordFee(event){fail(liveOwner,'activation-denied');append({type:'fee-observation',...event});},
     recordQuote(plan){
       const evidence=verifiedQuotes.get(plan);
