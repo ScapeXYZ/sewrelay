@@ -7,6 +7,10 @@ import { assessRecordedFee } from "../textile-g1/read-only.mjs";
 
 const chainId = 42220;
 const attribution = "celo_a320d50f98ec";
+// Celo mainnet corridor from the Textile address book. These are public contracts.
+const cngn = "0xf6829d7393dae24509eb1e52ee8e572e2e271a4f";
+const usdt = "0x48065fbbe25f71c9282ddf5e1cd6d6a887483d5e";
+const payoutFeeCeilingWei = 50000000000000000n;
 const uint256Max = (1n << 256n) - 1n;
 const verifiedEnvelopes = new WeakSet();
 
@@ -50,6 +54,11 @@ const transactionShape = object({
   chainId: celo, type: choice(["0x2"]), from: address, to: address, value: choice(["0x0"]),
   nonce: quantity, gas: quantity, maxFeePerGas: quantity, maxPriorityFeePerGas: quantity, input: hex(),
 });
+const walletObservationShape = object({
+  mode: choice(["synthetic"]), chainId: celo, wallet: address,
+  confirmedNonce: quantity, pendingNonce: quantity,
+});
+const gasPlanShape = object({ gas: quantity, maxFeePerGas: quantity, maxPriorityFeePerGas: quantity });
 const policyShape = object({
   version: reference, currency, decimals, minimumMarginBps: integer(0, 10000), maximumExpenditure: money,
   approvedSpendingCap: money, maximumFee: money, approvedRecipient: reference,
@@ -62,6 +71,11 @@ const historyShape = list(object({
   },
   status: choice(["pending", "unknown", "settled", "failed"]),
 }));
+
+function transferCalldata(sdk, recipient, amount) {
+  const abi = sdk.viem.parseAbi(["function transfer(address to, uint256 value) returns (bool)"]);
+  return sdk.viem.encodeFunctionData({ abi, functionName: "transfer", args: [recipient, amount] });
+}
 
 function requireAttribution(input, base, { viem, tags }) {
   const parsed = tags.fromDataSuffix(input);
@@ -139,8 +153,7 @@ export function buildSyntheticEnvelope(input, sdk) {
     additionalProductionCosts: String(BigInt(costs.additionalProductionCosts) + surplusFunding),
   });
   requireCheck(policy.approved, "policy rejects settlement");
-  const transfer = sdk.viem.parseAbi(["function transfer(address to, uint256 value) returns (bool)"]);
-  const base = sdk.viem.encodeFunctionData({ abi: transfer, functionName: "transfer", args: [recipient.address, amount] });
+  const base = transferCalldata(sdk, recipient.address, amount);
   requireAttribution(transaction.input, base, sdk);
 
   // The obligation reference comes from the original payable record and does not change on revision.
@@ -153,6 +166,46 @@ export function buildSyntheticEnvelope(input, sdk) {
     ownerSurplusAtomic: String(BigInt(conversion.outputAtomic) - amount), expiresAt: terms.expiresAt,
     maximumNetworkFeeWei, policy,
   });
+}
+
+function cngnPayoutInput(input, sdk) {
+  requireCheck(input?.mode === "synthetic", "synthetic evidence only");
+  requireCheck(!Object.hasOwn(input, "transaction"), "payout transaction must be derived");
+  const quote = parseSupplierQuote(input.quote);
+  const recipient = recipientShape(input.recipient, "recipient");
+  const conversion = conversionShape(input.conversion, "conversion");
+  const observed = walletObservationShape(input.walletObservation, "walletObservation");
+  const gasPlan = gasPlanShape(input.gasPlan, "gasPlan");
+  const feeCap = positiveMoney(input.maximumNetworkFeeWei, "maximumNetworkFeeWei");
+
+  requireCheck(quote.currency === "CNGN" && quote.decimals === 6 &&
+    conversion.outputToken === cngn && conversion.outputCurrency === "CNGN" && conversion.outputDecimals === 6 &&
+    conversion.inputToken === usdt && conversion.inputCurrency === "USDT" && conversion.inputDecimals === 6,
+  "payout requires the pinned USDT to cNGN corridor");
+  requireCheck(observed.confirmedNonce === observed.pendingNonce && BigInt(observed.confirmedNonce) < (1n << 64n) - 1n,
+    "payout nonce disagrees or is out of range");
+  requireCheck(BigInt(feeCap) <= payoutFeeCeilingWei, "native payout fee cap exceeded");
+  requireCheck(observed.wallet !== recipient.address && recipient.address !== "0x" + "0".repeat(40),
+    "invalid payout recipient");
+
+  const amount = BigInt(quote.materialsCost) + BigInt(quote.laborCost);
+  requireCheck(amount > 0n && amount <= uint256Max, "invalid payout amount");
+  const base = transferCalldata(sdk, recipient.address, amount);
+  return {...input, transaction: {
+    chainId, type: "0x2", from: observed.wallet, to: cngn, value: "0x0",
+    nonce: observed.confirmedNonce, ...gasPlan,
+    input: sdk.viem.concatHex([base, sdk.tags.toDataSuffix(attribution)]),
+  }};
+}
+
+// Preparation exposes unsigned fixture data for review. Only the separate
+// authorization path returns an envelope eligible for synthetic reconciliation.
+export function prepareSyntheticCngnPayout(input, sdk) {
+  return buildSyntheticEnvelope(cngnPayoutInput(input, sdk), sdk);
+}
+
+export function authorizeSyntheticCngnPayout(input, ownerReview, history, sdk) {
+  return verifySyntheticAuthorization(cngnPayoutInput(input, sdk), ownerReview, history, sdk);
 }
 
 export function verifySyntheticAuthorization(input, ownerReview, history, sdk) {

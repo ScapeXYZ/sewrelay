@@ -179,3 +179,70 @@ test("receipt proof requires the exact finalized transfer and never resolves mis
     assert.throws(() => verifySyntheticReceipt(envelope, item, sdk));
   }
 });
+function cngnFixture() {
+  const input = fixture();
+  const cngn = "0xf6829d7393dae24509eb1e52ee8e572e2e271a4f";
+  const usdt = "0x48065fbbe25f71c9282ddf5e1cd6d6a887483d5e";
+  const { nonce, gas, maxFeePerGas, maxPriorityFeePerGas } = input.transaction;
+  delete input.transaction;
+  Object.assign(input.order, {currency: "USDT", decimals: 6});
+  Object.assign(input.policy, {currency: "USDT", decimals: 6});
+  Object.assign(input.quote, {currency: "CNGN", decimals: 6});
+  Object.assign(input.approval, {currency: "CNGN"});
+  Object.assign(input.configuration.assets[0], {address: cngn, currency: "CNGN", decimals: 6});
+  Object.assign(input.configuration.assets[1], {address: usdt, currency: "USDT", decimals: 6});
+  input.funding.token = cngn;
+  Object.assign(input.conversion, {inputToken: usdt, inputCurrency: "USDT", inputDecimals: 6,
+    outputToken: cngn, outputCurrency: "CNGN", outputDecimals: 6});
+  input.walletObservation = {mode: "synthetic", chainId: 42220, wallet, confirmedNonce: nonce, pendingNonce: nonce};
+  input.gasPlan = {gas, maxFeePerGas, maxPriorityFeePerGas};
+  return input;
+}
+
+test("P09-B prepares the exact cNGN transfer before independent synthetic payment approval", async () => {
+  const {prepareSyntheticCngnPayout, authorizeSyntheticCngnPayout} = await import("./envelope.mjs");
+  const input = cngnFixture();
+  const prepared = prepareSyntheticCngnPayout(input, sdk);
+  assert.equal(prepared.transaction.to, input.conversion.outputToken);
+  assert.equal(prepared.transaction.input, tagged(supplier, 100n));
+  assert.equal(prepared.transaction.nonce, "0x2");
+  assert.equal(prepared.ownerSurplusAtomic, "20");
+  const review = {type: "payment_approval", ownerId: input.ownerId, digest: prepared.digest};
+  const approved = authorizeSyntheticCngnPayout(input, review, [], sdk);
+  const item = observation();
+  Object.assign(item.transaction, approved.transaction, {chainId: "0xa4ec"});
+  item.receipt.to = approved.transaction.to;
+  item.receipt.logs[0].address = approved.transaction.to;
+  assert.equal(verifySyntheticReceipt(approved, item, sdk).status, "verified-synthetic");
+  assert.equal(verifySyntheticReceipt(approved, null, sdk).status, "unknown");
+  assert.throws(() => authorizeSyntheticCngnPayout(input, review, [
+    {obligationKey: approved.obligationKey, status: "unknown"},
+  ], sdk), /obligation already recorded/);
+  assert.throws(() => authorizeSyntheticCngnPayout(input, {...review, type: "sourcing_confirmation"}, [], sdk), /payment approval/);
+  item.transaction.input = viem.concatHex([approved.transaction.input, tags.toDataSuffix(assigned)]);
+  assert.throws(() => verifySyntheticReceipt(approved, item, sdk), /binding mismatch/);
+});
+
+test("P09-B refuses changed payout terms and invalid offline funding observations", async () => {
+  const {prepareSyntheticCngnPayout, authorizeSyntheticCngnPayout} = await import("./envelope.mjs");
+  const prepared = prepareSyntheticCngnPayout(cngnFixture(), sdk);
+  const review = {type: "payment_approval", ownerId: "synthetic-owner", digest: prepared.digest};
+  const cases = [
+    [input => { input.conversion.outputAtomic = "99"; }, /insufficient conversion/],
+    [input => { input.conversion.mode = "live"; }, /conversion/],
+    [input => { input.conversion.outputToken = token; }, /cNGN/],
+    [input => { input.walletObservation.chainId = 1; }, /chain/],
+    [input => { input.walletObservation.pendingNonce = "0x3"; }, /nonce/],
+    [input => { input.now = 4000; }, /expired/],
+    [input => { input.maximumNetworkFeeWei = "50000000000000001"; }, /fee cap/],
+    [input => { input.recipient.address = address("9"); }, /recipient/],
+    [input => { input.quote.laborCost = "31"; }, /amount/],
+    [input => { input.recipient.revision++; }, /owner payment digest/],
+    [input => { input.transaction = fixture().transaction; }, /derived/],
+  ];
+  for (const [change, error] of cases) {
+    const input = cngnFixture();
+    change(input);
+    assert.throws(() => authorizeSyntheticCngnPayout(input, review, [], sdk), error);
+  }
+});

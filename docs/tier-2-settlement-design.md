@@ -72,3 +72,31 @@ recipient/token/chain/digest, insufficient conversion, synthetic evidence
 rejection, canonical receipt and transfer mismatch, duplicate attribution,
 reorg, and process restart before and after hash persistence. Verify that only
 an independently reconciled terminal result can release held principal.
+
+## P09-B offline cNGN contract
+
+The offline entry points are `prepareSyntheticCngnPayout` and
+`authorizeSyntheticCngnPayout` in `scripts/settlement/envelope.mjs`.
+They derive the unsigned Celo native-fee type-2 transaction from the
+revision-bound six-decimal cNGN quotation and verified recipient fixture.
+The pinned Celo corridor takes six-decimal USDt as conversion input. The
+order and policy must use that input currency in this envelope. USD and
+fiat NGN amounts are not silently treated as USDt or cNGN.
+[Textile Celo address book](https://fx-docs.textilecredit.com/protocol/address-book#celo-chain-42220)
+
+Pass a synthetic observation of the funding wallet and matching confirmed
+and pending nonces. The gas plan and owner-reviewed digest bind the exact
+nonce, recipient, call bytes and fee fields. The maximum native fee is
+0.05 CELO. The supplier receives only the approved materials and labour
+total. Surplus conversion proceeds remain with the owner.
+`verifySyntheticReceipt` accepts an authorized envelope and exact finalized
+transfer evidence, or returns an unknown outcome if observations are missing.
+
+P09-C must source obligation IDs, revisions, verified recipients and
+revocation from owner-scoped records. Reserve the stable obligation, wallet
+nonce, and conversion output atomically, and compare repeated request keys
+against the immutable digest. The caller-supplied history is an offline
+duplicate check and provides no concurrency or restart guarantee. Bind
+receipt verification to the stored attempt hash, keep unknown attempts held,
+and persist only sanitized receipt and transfer identities and digests.
+Keep synthetic evidence isolated and preserve the application payment denial.
