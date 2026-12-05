@@ -70,6 +70,7 @@ test('outbound allowlist refuses alternate origins and redirects before further 
 async function harness(t,variant='baseline'){
   const f=fixture(variant);
   if(variant==='multiple')f.response.body.data.quote.orders.push(f.response.body.data.quote.orders[0]);
+  f.response.body.data.quote.spender=variant==='spender'?f.account.sellToken:f.account.reactor;
   if(variant==='reactor')f.response.body.data.quote.reactor=f.account.sellToken;
   const root=mkdtempSync(join(tmpdir(),'sewrelay-live-owner-'));
   const operator=terminalHarness();t.after(operator.close);
@@ -315,12 +316,14 @@ test('live-owner records approved-versus-actual fee deviation without allowing G
   assert.equal(h.quoteRequests.length,0);
 });
 
-for(const variant of ['reactor','multiple','expired','tag']){
+for(const [variant,reason] of Object.entries({reactor:'reactor-mismatch',spender:'spender-mismatch',multiple:'single-order-required',expired:'quote-expiry',tag:'existing-attribution'})){
   test('live-owner refuses '+variant+' after claim storage',async t=>{
     const h=await harness(t,variant);
     const app=await h.open();
     await h.approve(app);
-    assert.equal((await h.prove(app)).status,409);
+    const result=await h.prove(app);
+    assert.equal(result.status,409);
+    assert.deepEqual(result.body,{error:reason});
     assert.equal(h.claims.size,1);
     assert.equal(h.quoteRequests.length,1);
     const {body}=await app.request('status');

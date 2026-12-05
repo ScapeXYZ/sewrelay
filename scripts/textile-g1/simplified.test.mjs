@@ -29,6 +29,20 @@ test('exact approval, opaque firm rate and valid tagged swap use simulated final
   assert.throws(()=>prepareSwap(sample,plan),/attribution|simulation/);
   assert.throws(()=>review(fixture('tag')),/existing-attribution/);
 });
+test('documented quote spender must match the verified reactor and approval calldata',()=>{
+  const sample=fixture();
+  const {quote,transactions}=sample.response.body.data;
+  quote.spender=sample.account.reactor.toLowerCase();
+  const plan=review(sample);
+  assert.equal(prepareSwap(sample,plan).calldataHash,plan.calldataHash);
+  for(const invalid of [sample.account.sellToken,'unknown','',null]){
+    quote.spender=invalid;
+    assert.throws(()=>review(sample),/^Error: spender-mismatch$/);
+  }
+  quote.spender=sample.account.reactor;
+  transactions.approval.data='0x095ea7b3'+sample.account.sellToken.slice(2).toLowerCase().padStart(64,'0')+'f4240'.padStart(64,'0');
+  assert.throws(()=>review(sample),/transaction-binding/);
+});
 test('wrong reactor and multiple orders stop review',()=>{
   const sample=fixture();
   sample.response.body.data.quote.reactor=sample.account.sellToken;

@@ -134,6 +134,11 @@ export function prepareApproval(account,cleanup=false) {
   const data=tagTransaction(approvalData(cleanup?0n:cap));
   return {type:'eip1559',chainId:chain,from:wallet,to:sell,value:'0x0',data,nonce};
 }
+const quoteFailureCodes=new Set([
+  'rate-limited','authentication-failed','insufficient-funds','venue-unavailable','no-quote','quote-shape',
+  'reactor-mismatch','spender-mismatch','single-order-required','transaction-binding','quote-amount',
+  'quote-price','quote-expiry','unsupported-calldata','order-binding','existing-attribution','attribution-mismatch'
+]);
 function validateFirmQuote(response,preview,now) {
   if(response.http===429) throw new Stop('rate-limited');
   if(response.http===401||response.http===403) throw new Stop('authentication-failed');
@@ -148,12 +153,15 @@ function validateFirmQuote(response,preview,now) {
   const approval=d.transactions.approval;
   check(same(q.reactor,reactor),'reactor-mismatch');
   check(Array.isArray(q.orders)&&q.orders.length===1,'single-order-required');
-  check(same(q.taker,wallet)&&same(q.reactor,reactor)&&!q.spender&&!d.spender&&d.attributionSuffix===undefined&&
+  check((!Object.hasOwn(q,'spender')||same(q.spender,reactor))&&!Object.hasOwn(d,'spender'),'spender-mismatch');
+  check(same(q.taker,wallet)&&d.attributionSuffix===undefined&&
     tx?.chainId===chain&&same(tx.to,reactor)&&tx.value==='0'&&Object.keys(tx).length===4&&
     approval?.chainId===chain&&same(approval.to,sell)&&approval.value==='0'&&Object.keys(approval).length===4,'transaction-binding');
   const gross=atomic(q.takerPays,'quote-amount'),buyAmount=atomic(q.buyAmount,'quote-amount'),fee=atomic(q.feeAmount,'quote-amount');
   check(gross>0n&&gross<=cap&&atomic(q.sellAmount,'quote-amount')===cap&&buyAmount>0n&&fee>0n&&fee*100n<=gross-fee,'quote-amount');
-  check(validatePreview(preview).sellAmount===String(cap),'quote-price');
+  let validatedPreview;
+  try {validatedPreview=validatePreview(preview);} catch {throw new Stop('quote-price');}
+  check(validatedPreview.sellAmount===String(cap),'quote-price');
   const ref=atomic(preview.buyAmount,'quote-price');
   atomic(q.rateRay,'quote-price');
   check(Number.isSafeInteger(preview.at)&&preview.at<=now&&now-preview.at<=60000&&preview.sellAmount===String(cap)&&ref>0n&&
@@ -557,7 +565,8 @@ if(document.querySelector('#owner-gates'))bindOwnerPage(document,discovery.walle
           const allowed=['approval-event-invalid','swap-fee-review-required','proof-expired','proof-future-dated','proof-clock-disagreement','proof-stale','proof-attempt-limit','firm-request-limit','proof-recovery-ineligible',
             'terminal-authorization-required','activation-denied','proof-display-mismatch','proof-not-authorized',
             'proof-signer-invalid','proof-signature-invalid','approval-observation-unavailable','approval-observation-invalid'];
-          return json(409,{error:live&&allowed.includes(error?.message)?error.message:'owner-action-stopped'});
+          const quoteReason=action==='request'&&error instanceof Stop&&quoteFailureCodes.has(error.message);
+          return json(409,{error:live&&(quoteReason||allowed.includes(error?.message))?error.message:'owner-action-stopped'});
         }
       }
       if(req.url==='/handoff'){
