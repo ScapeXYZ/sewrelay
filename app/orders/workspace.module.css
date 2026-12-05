@@ -20,3 +20,13 @@
 .activity li + li { border-top: 1px solid var(--border); }
 .activity p { margin-block: var(--space-2) 0; }
 .activity time { color: var(--muted); }
+
+.wallet { position:relative; }
+.wallet summary { display:list-item; align-content:center; min-height:44px; font-weight:650; }
+.walletPanel, .walletNotice { position:absolute; right:0; z-index:3; width:min(17rem, calc(100vw - 32px)); background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-2); padding:.8rem; margin:0; }
+.walletPanel { display:grid; gap:.6rem; }
+.walletPanel p { margin:0; }
+@media(max-width:500px) {
+  .headerInner { flex-wrap:wrap; gap:0 .75rem; }
+  .nav { margin-inline-start:auto; flex-wrap:wrap; justify-content:flex-end; }
+}

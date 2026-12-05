@@ -198,3 +198,9 @@ R0 checkpoint verification on December 2, 2026 WAT used the official Celo networ
 - [Rabby integration](https://rabby.io/docs/integrating-rabby-wallet) documents the Rabby reverse-DNS identifier io.rabby and the EIP-6963 announce/request events.
 - [EIP-6963](https://eips.ethereum.org/EIPS/eip-6963) specifies provider name, rdns, and a UUIDv4 scoped to the provider session. Announced metadata is self-asserted. The helper displays metadata as text and does not load announced icons.
 - [EIP-1193](https://eips.ethereum.org/EIPS/eip-1193) documents the request method and the accountsChanged, chainChanged, and disconnect events. D10 uses these events to invalidate its in-memory selection.
+
+## Hosted owner wallet connection (UI-012)
+
+- [Celo network information](https://docs.celo.org/learn/network/overview) identifies Celo Mainnet as chain 42220. [Celo wallet guide](https://docs.celo.org/learn/wallets) describes compatible wallets.
+- [EIP-1193](https://eips.ethereum.org/EIPS/eip-1193) defines the injected provider interface and its account, chain, and disconnect events. [EIP-1102](https://eips.ethereum.org/EIPS/eip-1102) describes requesting account access. [EIP-3326](https://eips.ethereum.org/EIPS/eip-3326) defines the optional network-switch request.
+- The owner header uses the injected provider without a wallet SDK. Fixture checks cover the connection lifecycle. Extension compatibility remains to be checked in an owner-operated browser. The connection grants no application authority or payment capability.

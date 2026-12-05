@@ -8,6 +8,7 @@ import { logoutAction } from "../actions";
 import { brand } from "../brand";
 import { BrandMark } from "../ui/brand-mark";
 import { Button } from "../ui/components";
+import { WalletControl } from "./wallet-control";
 import styles from "./workspace.module.css";
 
 export async function ownerSession() {
@@ -31,6 +32,7 @@ export function Workspace({ children }: { children: ReactNode }) {
         <details className={styles.account}><summary>Account</summary>
           <form action={logoutAction}><Button tone="quiet" type="submit">Sign out</Button></form>
         </details>
+        <WalletControl />
       </nav>
     </div></header>
     <main id="workspace-content" tabIndex={-1} className={`frame ${styles.main}`}>{children}</main>
