@@ -472,6 +472,7 @@ export async function start({root=mkdtempSync(join(tmpdir(),'sewrelay-g1-')),sam
         return res.end(ownerBrowser+`
 const session=document.querySelector('meta[name=session]').content;
 const live= ${JSON.stringify(mode==='live-owner')};
+const s1= ${JSON.stringify(ownerFlow?.s1===true)};
 const discovery=bindWalletDiscovery(document,window);
 if(document.querySelector('#owner-gates'))bindOwnerPage(document,discovery.wallet,async(action,input)=>{
   const response=await fetch('/owner-action',{method:'POST',headers:{'content-type':'application/json','x-sewrelay-session':session},

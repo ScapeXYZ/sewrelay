@@ -1,10 +1,12 @@
 import test from 'node:test';
+import vm from 'node:vm';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setImmediate as tick } from 'node:timers/promises';
 import { start, startLiveOwner, fixture } from './helper.mjs';
 import { approvedTransport, terminalInterlock } from './terminal-authorization.mjs';
@@ -187,7 +189,7 @@ async function harness(t,variant='baseline'){
         body:JSON.stringify({action,...fields}),signal:AbortSignal.timeout(6000)});
       return {status:response.status,body:await response.json()};
     }
-    return {request};
+    return {request,url:app.url,token:app.token};
   }
   const walletStub={request:async({method,params})=>{
     calls.push({method,params});
@@ -786,4 +788,51 @@ test('S1 swap refuses a changed fee, reverted simulation and expired quote befor
   assert.equal((await app.request('swap',input)).status,409);
   assert.equal(h.calls.filter(x=>x.method==='eth_sendTransaction').length,1);
   assert.equal((await app.request('status')).body.revision,quoted.revision);
+});
+
+test('S1 served owner module initializes and runs Review proof',async t=>{
+  // Keep ordinary test invocations working on Node versions that gate VM modules.
+  if(!vm.SourceTextModule){
+    execFileSync(process.execPath,['--experimental-vm-modules','--test',
+      '--test-name-pattern=S1 served owner module',fileURLToPath(import.meta.url)],{stdio:'pipe',timeout:30000});
+    return;
+  }
+  const h=await harness(t);
+  const original=await h.open();
+  await h.approve(original);
+  await original.request('status');
+  const app=await h.open('--live-owner-s1');
+  const {body:state}=await app.request('status');
+  const served=await fetch(new URL('owner.js',app.url));
+  assert.equal(served.status,200);
+  const element=()=>({
+    textContent:'',children:[],handlers:{},append(child){this.children.push(child);},
+    replaceChildren(){this.children=[];},get childElementCount(){return this.children.length;},
+    setAttribute(){},addEventListener(name,handler){this.handlers[name]=handler;}
+  });
+  const review={...element(),dataset:{ownerAction:'prepare'}};
+  const fields={'owner-confirmation':{value:'REVIEW G3 '+state.runId},'owner-revision':{value:String(state.revision)}};
+  const form={elements:{namedItem:name=>fields[name]},querySelectorAll:()=>[review]};
+  const selectors=Object.fromEntries(['#wallet-providers','#connection','#wallet-connect','#owner-result','#terminal-command',
+    '#displayed-transaction','#typed-proof','#proof-time'].map(name=>[name,element()]));
+  selectors['#owner-gates']=form;
+  selectors['meta[name=session]']={content:app.token};
+  const document={querySelector:name=>selectors[name],createElement:element};
+  const window=new EventTarget();
+  window.ethereum={...h.walletStub,on(){},removeListener(){}};
+  const requests=[];
+  const context=vm.createContext({document,window,Event,fetch:async(path,options)=>{
+    requests.push({path,body:JSON.parse(options.body)});
+    return fetch(new URL(path,app.url),{...options,headers:{...options.headers,origin:new URL(app.url).origin}});
+  }});
+  const module=new vm.SourceTextModule(await served.text(),{context,identifier:'owner.js'});
+  await module.link(()=>assert.fail('Unexpected browser module import'));
+  await module.evaluate();
+  await selectors['#wallet-providers'].children[0].handlers.click({isTrusted:true});
+  assert.match(selectors['#connection'].textContent,/Expected owner account detected/);
+  await review.handlers.click();
+  assert.deepEqual(requests,[{path:'/owner-action',body:{action:'prepare',confirmation:fields['owner-confirmation'].value,revision:state.revision}}]);
+  assert.equal(JSON.parse(selectors['#owner-result'].textContent).status,'proof-armed');
+  assert.match(selectors['#terminal-command'].textContent,/^CONFIRM [0-9a-f]{8}$/);
+  assert.equal(h.quoteRequests.length,0);
 });
