@@ -30,3 +30,17 @@
   .headerInner { flex-wrap:wrap; gap:0 .75rem; }
   .nav { margin-inline-start:auto; flex-wrap:wrap; justify-content:flex-end; }
 }
+
+.nav { gap:.45rem; }
+.nav .navControl { display:inline-flex; align-items:center; justify-content:center; gap:.35rem; padding:.48rem .7rem; min-height:44px; border:1px solid #cdddc5; border-radius:.75rem; color:var(--primary); background:#eaf3e3; font:inherit; font-weight:650; text-decoration:none; white-space:nowrap; }
+.nav .navControl:hover { background:#dfedd4; }
+.nav summary.navControl { cursor:pointer; list-style:none; }
+.nav summary.navControl::-webkit-details-marker { display:none; }
+.nav summary.navControl::after { content:""; width:.39rem; height:.39rem; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-.12rem) rotate(45deg); margin-inline-start:.15rem; }
+.nav details[open] > summary.navControl::after { transform:translateY(.12rem) rotate(225deg); }
+.connectionDot { width:.45rem; height:.45rem; border-radius:50%; background:var(--warning); }
+.connectionDot[data-celo="true"] { background:var(--success); }
+@media(max-width:500px) {
+  .nav { width:100%; margin-block:.25rem .55rem; }
+  .nav .navControl { padding-inline:.55rem; }
+}

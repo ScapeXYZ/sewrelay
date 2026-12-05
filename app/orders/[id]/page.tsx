@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { notFound } from "next/navigation";
 import { database } from "../../../server/db";
 import { readOrderForSession, type OrderDetail, type QuoteDetail } from "../../../server/intake";
-import { displayAmount } from "../../../server/intake-input";
+import { displayAmount, formatOrderDeadlineWat } from "../../../server/intake-input";
 import { formatAtomic, formatTime } from "../../ui/format";
 import { ConfirmIntakeForm, OrderForm } from "../forms";
 import { ownerSession, stateLabel, Workspace } from "../workspace";
@@ -92,7 +92,7 @@ export default async function OrderDetail({ params, searchParams }: {
       <h2>Revise order</h2>
       <OrderForm requestKey={requestKey} context={{ ...context, requestKey }} specification={order.specification ?? []}
         values={{ "Order identifier": order.reference!, Currency: order.currency, Decimals: String(order.decimals),
-          Revenue: displayAmount(order.revenue, order.decimals), "Delivery deadline": order.delivery_deadline!.toISOString().slice(0, 16),
+          Revenue: displayAmount(order.revenue, order.decimals), "Delivery deadline (WAT)": formatOrderDeadlineWat(order.delivery_deadline!),
           "Evidence reference": order.source_evidence!, "Unresolved fields": order.unresolved_fields!.join("\n") }} />
     </section>}
     <section id="order-specification" className="panel form-panel" aria-label="Order detail">

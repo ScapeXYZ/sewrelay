@@ -16,3 +16,9 @@
 .stepper [aria-current="step"] { border-color: var(--primary); color: var(--primary); font-weight: 700; }
 .receipt { overflow-wrap: anywhere; border: 1px solid var(--border); border-radius: var(--radius-3); padding: var(--space-4); }
 .receipt summary { margin-top: var(--space-2); }
+
+.stepper { counter-reset:order-step; }
+.stepper li { counter-increment:order-step; display:flex; align-items:center; gap:.4rem; padding:.35rem .65rem; }
+.stepper li::before { content:counter(order-step); display:grid; place-items:center; border-radius:50%; width:1.25rem; height:1.25rem; background:var(--canvas); font-variant-numeric:tabular-nums; }
+.stepper [aria-current="step"] { background:#eaf3e3; }
+.stepper [aria-current="step"]::before { background:var(--primary); color:var(--surface); }

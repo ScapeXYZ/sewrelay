@@ -162,3 +162,18 @@ summary { min-height: 44px; align-content: center; cursor: pointer; }
 }
 html { scroll-behavior:smooth; }
 @media(prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } }
+
+.entry-form.order-entry-form { max-width:none; }
+.order-form-section { display:grid; min-width:0; align-content:start; gap:.85rem; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-3); padding:clamp(.85rem,2.5vw,1.35rem); }
+.order-form-section > h2 { margin:0; font-size:var(--text-medium); color:var(--primary); }
+.order-form-section .spec-item { background:var(--canvas); }
+.order-form-section :is(input,select,textarea) { min-height:44px; min-width:0; width:100%; }
+.order-terms-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; }
+.order-form-summary { background:#eaf3e3; }
+.order-form-summary .details { margin:0; }
+.order-entry-form .add-product { border-style:dashed; font-weight:650; }
+.order-entry-form > button { min-height:48px; border-radius:.75rem; padding-inline:1.5rem; }
+@media(max-width:640px) {
+  .order-terms-grid { grid-template-columns:minmax(0,1fr); }
+  .order-entry-form > button { justify-self:stretch; }
+}

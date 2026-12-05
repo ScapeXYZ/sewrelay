@@ -44,6 +44,25 @@ export function utcDate(value: string, field: string, dateOnly = false) {
   return date.getTime();
 }
 
+const watOffsetMs = 60 * 60 * 1000;
+
+export function formatOrderDeadlineWat(deadline: Date) {
+  return new Date(deadline.getTime() + watOffsetMs).toISOString().slice(0, 16);
+}
+
+function orderDeadline(form: FormData) {
+  const wat = "Delivery deadline (WAT)";
+  if (!form.has(wat)) return utcDate(raw(form, "Delivery deadline"), "Delivery deadline");
+  if (form.has("Delivery deadline")) throw new ValidationError(wat, "enter one deadline");
+  const value = raw(form, wat);
+  try {
+    return utcDate(value, wat) - watOffsetMs;
+  } catch (error) {
+    if (!(error instanceof ValidationError)) throw error;
+    throw new ValidationError(wat, "enter a valid calendar date and time in WAT");
+  }
+}
+
 const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 export function isOrderId(value: string) {
   return uuidPattern.test(value);
@@ -81,7 +100,7 @@ export function readOrderForm(form: FormData, revision = 1) {
       currency: raw(form, "Currency"),
       decimals,
       customerRevenue: atomicAmount(raw(form, "Revenue"), decimals, "Revenue"),
-      deliveryDeadline: utcDate(raw(form, "Delivery deadline"), "Delivery deadline"),
+      deliveryDeadline: orderDeadline(form),
       sourceEvidence: raw(form, "Evidence reference").trim(),
       unresolvedFields: unresolved(form),
     }),

@@ -28,8 +28,8 @@ export function Workspace({ children }: { children: ReactNode }) {
     <a className={styles.skip} href="#workspace-content">Skip to content</a>
     <header className={styles.header}><div className={`frame ${styles.headerInner}`}>
       <Link href="/orders" className={styles.brand}><BrandMark />{brand.name}</Link>
-      <nav aria-label="Owner navigation" className={styles.nav}><Link href="/orders">Orders</Link>
-        <details className={styles.account}><summary>Account</summary>
+      <nav aria-label="Owner navigation" className={styles.nav}><Link href="/orders" className={styles.navControl}>Orders</Link>
+        <details className={styles.account}><summary className={styles.navControl}>Account</summary>
           <form action={logoutAction}><Button tone="quiet" type="submit">Sign out</Button></form>
         </details>
         <WalletControl />
