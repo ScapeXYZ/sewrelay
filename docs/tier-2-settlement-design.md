@@ -1,8 +1,8 @@
-# Tier 2 settlement persistence — design only
+# Tier 2 settlement persistence
 
 The current authorization boundary continues to deny payments. The offline
 envelope demonstrates deterministic validation using synthetic observations.
-This proposal creates no database objects and authorizes no execution.
+Migration 022 implements the offline-only persistence described below. It authorizes no execution.
 
 ## Proposed tables
 
@@ -100,3 +100,58 @@ duplicate check and provides no concurrency or restart guarantee. Bind
 receipt verification to the stored attempt hash, keep unknown attempts held,
 and persist only sanitized receipt and transfer identities and digests.
 Keep synthetic evidence isolated and preserve the application payment denial.
+## P09-C disposable database procedure
+
+Apply the selected fixture-only migrations 001–016, 021 and 022, or the
+full-AI sequence 001–022, to a new loopback PostgreSQL database named
+`sewrelay_foundation`. Use distinct database-owner, web and offline
+fixture logins. Only the disposable offline fixture login inherits both
+`sewrelay_app` and `sewrelay_settlement_fixture`. Set
+`SEWRELAY_TEST_ADMIN_URL`, `SEWRELAY_TEST_APP_URL` and
+`SEWRELAY_TEST_SETTLEMENT_URL` for the corresponding loopback logins.
+The existing envelope SDK pins apply to the settlement integration test.
+
+The database owner seeds synthetic conversion and payment-authorization
+authority in fixtures. The service reconstructs the reviewed envelope from
+immutable procurement revisions and the pinned conversion and funding facts.
+The gas plan must reproduce the stored transaction digest. Reservations are
+serialized in PostgreSQL across fixture funding and sessions, with unique
+obligation, conversion, nonce and idempotency keys. They remain consumed or
+held for the lifetime of these offline records. P09-C includes no release or
+retry operation, even after an unknown result.
+
+Record the synthetic hash before submitting fixture receipt evidence for
+verification. The read model returns only fixture-labeled states and does
+not drive procurement transitions. The web role can read the projection and
+has no settlement write privileges. No browser routes, live grants, real
+payment approval admission, or production evidence ingest were introduced.
+Do not grant the offline role to a production login.
+## P09-D workspace and portable test setup
+
+The owner order detail uses the ordinary activity layout to show reserved,
+held, and verified **offline fixture** records. Unavailable migration 022
+or no records yields no payout section. No fixture modifies the order,
+authorizes payment, or exposes a wallet, hash, or payment control.
+
+Privileged synthetic fixture operators are trusted test authorities. The
+offline role has no direct evidence or attempt-event inserts. It executes
+narrow routines for hash and hold events and for bound transfer evidence.
+The ordinary web role cannot execute those routines. SQL verifies record
+shape, ownership links and the recorded hash. It cannot establish canonical
+blockchain settlement. The service applies the P09-B verifier to the supplied synthetic observations. Neither layer confers live authority.
+
+From a fresh clone, run npm ci in the checkout. Install the same audited SDK
+pins outside it and point the PostgreSQL suite at that installation:
+
+```powershell
+$sdk = Join-Path $env:LOCALAPPDATA 'SewRelay\settlement-test-sdk'
+New-Item -ItemType Directory -Path $sdk -Force | Out-Null
+npm.cmd install --prefix $sdk --no-save --package-lock=false --ignore-scripts 'viem@2.48.11' '@celo/attribution-tags@0.7.0'
+if ($LASTEXITCODE -ne 0) { throw 'Settlement test SDK install failed' }
+$env:SEWRELAY_SETTLEMENT_SDK_ROOT = $sdk
+npm.cmd run build
+npm.cmd run test:db
+```
+
+The PostgreSQL suite checks both installed versions before importing them.
+Set the three disposable PostgreSQL URLs above before running it.

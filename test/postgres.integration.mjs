@@ -178,7 +178,9 @@ test("restricted role cannot update, delete or truncate events or approvals", as
       `TRUNCATE sewrelay.${table}`,
     ]) {
       await assert.rejects(app.query(sql), { code: "42501" });
-      await assert.rejects(admin.query(sql), { code: "55000" });
+      const referencedApproval = sql === "TRUNCATE sewrelay.approvals";
+      await assert.rejects(admin.query(sql), { code: referencedApproval ? "0A000" : "55000" });
+      if (referencedApproval) await assert.rejects(admin.query(sql+" CASCADE"), { code: "55000" });
     }
   }
   assert.equal((await app.query("SELECT id FROM sewrelay.approvals WHERE id=$1",[approval])).rowCount,1);
@@ -2393,6 +2395,8 @@ test("judge session is read only and outside owner and provider authorization", 
   await assert.rejects(confirmIntakeForSession(app,judge.token,contextForm(orders[0])),/unauthorized/);
   await assert.rejects(startRawQuotationExtractionForSession(app,judge.token,{orderId:orders[0],quoteId:quotation,fixtureId:"openai-live"}),/unauthorized/);
   await assert.rejects(app.query("UPDATE sewrelay.judge_examples SET title='changed'"),{code:"42501"});
+  const {readSyntheticSettlementForSession} = await import("../server/settlement.ts");
+  await assert.rejects(readSyntheticSettlementForSession(app,judge.token,orders[0]),/unauthorized/);
   await logoutJudge(app,judge.token);
   assert.equal((await readJudgeWorkspace(app,judge.token)).status,"unauthorized");
 });
@@ -2447,4 +2451,228 @@ test("P08-A owner pages render real activity, next action and the payment bounda
     assert.doesNotMatch(deniedHtml,/id="order-activity"|Fixture-based extraction|Sourcing confirmed/);
     assert.ok(denied.status===404 || /NEXT_HTTP_ERROR_FALLBACK;404/.test(deniedHtml));
   });
+});
+
+test("offline settlement tables exist and the application cannot mutate them", async () => {
+  const names = ["obligations", "authorizations", "revocations", "attempts", "evidence", "attempt_events"];
+  for (const name of names) {
+    const relation = "sewrelay.settlement_" + name;
+    const {rows: [row]} = await app.query(
+      "SELECT to_regclass($1) IS NOT NULL AS present", [relation],
+    );
+    assert.equal(row.present, true, relation);
+    const {rows: [grants]} = await app.query(
+      "SELECT has_table_privilege(current_user,$1,'INSERT,UPDATE,DELETE,TRUNCATE') AS writable", [relation],
+    );
+    assert.equal(grants.writable, false, relation);
+  }
+  for (const routine of ["append_synthetic_settlement_event(uuid,uuid,uuid,uuid,text,text)",
+    "append_synthetic_settlement_transfer(uuid,uuid,uuid,uuid,text,text,numeric,numeric,sewrelay.atomic_amount,text)"]) {
+    const {rows:[row]} = await app.query("SELECT has_function_privilege(current_user,$1,'EXECUTE') AS allowed",
+      ["sewrelay."+routine]);
+    assert.equal(row.allowed,false,routine);
+  }
+});
+test("persistent synthetic settlement survives restart and rejects unsafe reservations", async () => {
+  const offlineUrl = process.env.SEWRELAY_TEST_SETTLEMENT_URL;
+  assert.ok(offlineUrl, "Use the disposable offline settlement role");
+  assert.equal(new URL(offlineUrl).origin, new URL(appUrl).origin);
+  assert.equal(new URL(offlineUrl).host, new URL(appUrl).host);
+  assert.equal(new URL(offlineUrl).pathname, "/sewrelay_foundation");
+  const offline = new Pool({connectionString:offlineUrl});
+  const ownerToken = await authenticate(app, emails[0], password);
+  const {prepareSyntheticCngnPayout} = await import("../scripts/settlement/envelope.mjs");
+  const {reserveSyntheticSettlement, recordSyntheticSettlementHash, reconcileSyntheticSettlement} =
+    await import("../scripts/settlement/persistence.mjs");
+  const {readSyntheticSettlementForSession} = await import("../server/settlement.ts");
+  const {resolve,join} = await import("node:path");
+  const {pathToFileURL} = await import("node:url");
+  const sdkRoot = resolve(process.env.SEWRELAY_SETTLEMENT_SDK_ROOT ?? ".");
+  async function sdkPackage(name, version) {
+    const folder = join(sdkRoot,"node_modules",name);
+    const manifest = JSON.parse(readFileSync(join(folder,"package.json"),"utf8"));
+    assert.equal(manifest.version,version);
+    return import(pathToFileURL(join(folder,manifest.module)).href);
+  }
+  const sdk = {viem:await sdkPackage("viem","2.48.11"),tags:await sdkPackage("@celo/attribution-tags","0.7.0")};
+  const fakeHash = () => "0x"+randomBytes(32).toString("hex");
+  const hashText = text => createHash("sha256").update(text).digest("hex");
+  const owner = owners[0], wallet = "0x"+randomBytes(20).toString("hex"), recipient = "0x"+"d".repeat(40);
+  const cngn = "0xf6829d7393dae24509eb1e52ee8e572e2e271a4f";
+  const usdt = "0x48065fbbe25f71c9282ddf5e1cd6d6a887483d5e";
+  const gasPlan = {gas:"0x64",maxFeePerGas:"0x3e8",maxPriorityFeePerGas:"0x1"};
+
+  async function seed({nonce=2, conversionHash=fakeHash(), fundingLimit="300", sessionLimit="300"}={}) {
+    const orderId=randomUUID(), quoteId=randomUUID(), supplierId=randomUUID(), obligationId=randomUUID();
+    const conversionId=randomUUID(), authorizationId=randomUUID(), approvalId=randomUUID();
+    const now = Date.now(), validFrom = now-60000, expiresAt = now+3600000, quoteExpires = now+7200000;
+    const delivery = now+10800000, source = "persistent-synthetic-fixture", sessionId = "offline-fixture-session";
+    const specification = [{description:"Synthetic cloth",quantity:1,unit:"roll"}];
+    const terms = {minimumMarginBps:1000,maximumExpenditure:"80",approvedSpendingCap:"80",maximumFee:"5",
+      approvedRecipient:"synthetic-cngn-supplier",additionalProductionCosts:"2",fees:"3"};
+    const nonceValue = "0x"+nonce.toString(16);
+    const approvalInput = {orderId,orderRevision:1,supplierQuoteId:quoteId,supplierQuoteRevision:1,
+      recipient,chainId:42220,currency:"CNGN",assetReference:"cngn",approvedPaymentAmount:"100",maximumFee:"5",
+      feeAssetReference:"usdt",policyVersion:"1",approvalNonce:randomUUID(),expiresAt,
+      executionConstraints:{networkReference:"celo",targetReference:"cngn",quoteExpiresAt:quoteExpires}};
+    const conversionBlock = fakeHash();
+    const prepared = prepareSyntheticCngnPayout({
+      mode:"synthetic",now,ownerId:owner,obligationId,quoteRevision:1,
+      order:{id:orderId,revision:1,specification,currency:"USDT",decimals:6,customerRevenue:"1000",
+        deliveryDeadline:delivery,sourceEvidence:source,unresolvedFields:[]},
+      quote:{id:quoteId,orderId,orderRevision:1,recipient:terms.approvedRecipient,currency:"CNGN",decimals:6,
+        materialsCost:"70",laborCost:"30",availability:"available",deliveryDeadline:delivery,validFrom,expiresAt:quoteExpires,
+        sourceEvidence:source,unresolvedFields:[]},
+      recipient:{reference:terms.approvedRecipient,revision:1,address:recipient,chainId:42220,verified:true},
+      policy:{version:"1",currency:"USDT",decimals:6,minimumMarginBps:terms.minimumMarginBps,
+        maximumExpenditure:terms.maximumExpenditure,approvedSpendingCap:terms.approvedSpendingCap,
+        maximumFee:terms.maximumFee,approvedRecipient:terms.approvedRecipient},
+      orderCurrencyCosts:{additionalProductionCosts:terms.additionalProductionCosts,fees:terms.fees},
+      approval:approvalInput,configuration:{chainId:42220,assets:[
+        {reference:"cngn",address:cngn,currency:"CNGN",decimals:6},{reference:"usdt",address:usdt,currency:"USDT",decimals:6}]},
+      conversion:{mode:"synthetic",verified:true,transactionHash:conversionHash,blockHash:conversionBlock,chainId:42220,wallet,
+        inputToken:usdt,inputCurrency:"USDT",inputDecimals:6,inputAtomic:"60",outputToken:cngn,
+        outputCurrency:"CNGN",outputDecimals:6,outputAtomic:"120"},
+      funding:{wallet,sessionId,chainId:42220,token:cngn,recipient,expiresAt:quoteExpires,revoked:false,remainingAtomic:sessionLimit},
+      walletObservation:{mode:"synthetic",chainId:42220,wallet,confirmedNonce:nonceValue,pendingNonce:nonceValue},
+      gasPlan,maximumNetworkFeeWei:"100000",
+    },sdk);
+    await admin.query(`INSERT INTO sewrelay.orders(owner_id,id,reference,specification,currency,decimals,revenue,
+      delivery_deadline,source_evidence,unresolved_fields,intake_key,intake_fingerprint) VALUES($1,$2,$6,$4,'USDT',6,1000,$5,$3,'{}',$7,$8)`,
+    [owner,orderId,source,JSON.stringify(specification),new Date(delivery),orderId,randomUUID(),hashText(orderId)]);
+    await admin.query("INSERT INTO sewrelay.suppliers(owner_id,id,recipient_reference) VALUES($1,$2,$3)",
+      [owner,supplierId,terms.approvedRecipient]);
+    await admin.query(`INSERT INTO sewrelay.recipient_revisions(owner_id,supplier_id,revision,request_key,chain_id,address,active,control_note)
+      VALUES($1,$2,1,$3,42220,$4,true,$5)`,[owner,supplierId,randomUUID(),recipient,source]);
+    await admin.query(`INSERT INTO sewrelay.quotations(owner_id,order_id,order_revision,id,supplier_id,recipient_reference,
+      currency,decimals,materials,labor,availability,delivery_deadline,valid_from,expires_at,source_evidence,unresolved_fields,
+      reference,source_date,entry_key,entry_fingerprint)
+      VALUES($1,$2,1,$3,$4,$5,'CNGN',6,70,30,'available',$6,$7,$8,$9,'{}',$10,$11,$12,$13)`,
+    [owner,orderId,quoteId,supplierId,terms.approvedRecipient,new Date(delivery),new Date(validFrom),new Date(quoteExpires),source,quoteId,new Date(validFrom).toISOString().slice(0,10),randomUUID(),hashText(quoteId)]);
+    await admin.query("INSERT INTO sewrelay.sourcing_policies(owner_id,order_id,version,order_revision,request_key,terms) VALUES($1,$2,1,1,$3,$4)",
+      [owner,orderId,randomUUID(),terms]);
+    await admin.query("INSERT INTO sewrelay.policies VALUES ($1,$2,'USDT',6,1000,80,5) ON CONFLICT DO NOTHING",[owner,"1"]);
+    await admin.query(`INSERT INTO sewrelay.approvals(owner_id,id,order_id,order_revision,quotation_id,quote_revision,policy_version,
+      nonce,idempotency_key,digest,chain_id,recipient,payment_asset,fee_asset,currency,decimals,approved_amount,
+      fee_currency,fee_decimals,maximum_fee,quote_expires_at,expires_at)
+      VALUES($1,$2,$3,1,$4,1,'1',$5,$6,$7,42220,$8,$9,$10,'CNGN',6,100,'USDT',6,5,$11,$12)`,
+    [owner,approvalId,orderId,quoteId,approvalInput.approvalNonce,randomUUID(),prepared.approvalDigest,
+      recipient,cngn,usdt,new Date(quoteExpires),new Date(expiresAt)]);
+    await admin.query("INSERT INTO sewrelay.settlement_obligations(owner_id,order_id,id) VALUES($1,$2,$3)",
+      [owner,orderId,obligationId]);
+    await admin.query(`INSERT INTO sewrelay.settlement_evidence
+      (owner_id,order_id,obligation_id,id,kind,transaction_hash,block_hash,wallet,amount_atomic,conversion_input_atomic,
+       funding_limit,session_limit,session_reference,session_expires_at,digest)
+      VALUES($1,$2,$3,$4,'conversion',$5,$6,$7,120,60,$8,$9,$10,$11,$12)`,
+    [owner,orderId,obligationId,conversionId,conversionHash,conversionBlock,wallet,fundingLimit,sessionLimit,sessionId,
+      new Date(quoteExpires),hashText(conversionHash)]);
+    await admin.query(`INSERT INTO sewrelay.settlement_authorizations(owner_id,order_id,obligation_id,id,payment_approval_id,
+      order_revision,quote_id,quote_revision,supplier_id,recipient_revision,policy_version,conversion_id,digest,tx_digest,
+      amount_atomic,wallet,nonce,maximum_fee_wei,expires_at)
+      VALUES($1,$2,$3,$4,$5,1,$6,1,$7,1,1,$8,$9,$10,100,$11,$12,100000,$13)`,
+    [owner,orderId,obligationId,authorizationId,approvalId,quoteId,supplierId,conversionId,prepared.digest,
+      hashText(JSON.stringify(prepared.transaction)),wallet,nonce,new Date(expiresAt)]);
+    return {orderId,authorizationId,obligationId,conversionHash,requestKey:randomUUID(),gasPlan,
+      ownerReview:{type:"payment_approval",ownerId:owner,digest:prepared.digest},prepared};
+  }
+
+  try {
+    for (const table of ["settlement_evidence","settlement_attempt_events"]) {
+      await assert.rejects(offline.query("INSERT INTO sewrelay."+table+" DEFAULT VALUES"),{code:"42501"});
+    }
+    const input = await seed();
+    assert.equal(paymentAuthorizationBoundary({approval_type:"payment_approval",mode:"synthetic"}).authorized,false);
+    const reserve = (params=input, session=ownerToken) => reserveSyntheticSettlement(app,offline,session,params,sdk);
+    await assert.rejects(reserve(input,otherToken),/authority unavailable/);
+    await assert.rejects(reserve({...input,orderId:orders[2]}),/authority unavailable/);
+    await assert.rejects(reserve({...input,ownerReview:{...input.ownerReview,type:"sourcing_confirmation"}}),/payment approval/);
+    async function verifyWorkspace(label, {isolation=false}={}) {
+      await withProduction(appUrl,async({origin})=>{
+        const page = (order,session) => fetch(origin+"/orders/"+order,{headers:{cookie:"sewrelay_session="+session},redirect:"manual"});
+        const response = await page(input.orderId, ownerToken);
+        assert.equal(response.status,200);
+        const markup = await response.text();
+        const section = /<section[^>]+aria-labelledby="settlement-fixture-heading"[\s\S]*?<\/section>/.exec(markup)?.[0] ?? "";
+        assert.match(section,/Supplier payout review/);
+        assert.match(section,/Offline fixture/);
+        assert.match(section,/No money moved/);
+        assert.match(section,new RegExp(label));
+        assert.doesNotMatch(section,/<(?:form|button)\b|0x[0-9a-f]{40}|fixture_(?:reserved|held|verified)/i);
+        assert.match(markup,/Payments are unavailable/);
+        assert.match(markup,/Recent activity/);
+        if(isolation){
+          const denied=await page(input.orderId,otherToken);
+          const deniedHtml=await denied.text();
+          assert.ok(denied.status===404 || /NEXT_HTTP_ERROR_FALLBACK;404/.test(deniedHtml));
+          assert.doesNotMatch(deniedHtml,/settlement-fixture-heading/);
+          const empty=await page(orders[2],ownerToken);
+          assert.equal(empty.status,200);
+          assert.doesNotMatch(await empty.text(),/settlement-fixture-heading/);
+        }
+      });
+    }
+    const [same, replay] = await Promise.all([reserve(),reserve()]);
+    assert.deepEqual(same,replay);
+    await verifyWorkspace("Payout preparation reserved",{isolation:true});
+    await assert.rejects(reserve({...input,requestKey:randomUUID()}),{code:"23505"});
+    await assert.rejects(reserve({...input,ownerReview:{...input.ownerReview,digest:"0".repeat(64)}}),/digest mismatch/);
+    const duplicateNonce=await seed();
+    await assert.rejects(reserve(duplicateNonce),{code:"23505"});
+    await assert.rejects(reserve({...duplicateNonce,requestKey:input.requestKey}),{code:"23505"});
+    await assert.rejects(seed({conversionHash:input.conversionHash}),{code:"23505"});
+    const tooMuch=await seed({nonce:4,sessionLimit:"100"});
+    await assert.rejects(reserve(tooMuch),/reservation limit/);
+    const overFunding=await seed({nonce:3,fundingLimit:"100"});
+    await assert.rejects(reserve(overFunding),/reservation limit/);
+    const revoked=await seed({nonce:5});
+    await admin.query("INSERT INTO sewrelay.settlement_revocations(owner_id,order_id,obligation_id,authorization_id) VALUES($1,$2,$3,$4)",
+      [owner,revoked.orderId,revoked.obligationId,revoked.authorizationId]);
+    await assert.rejects(reserve(revoked),/revoked/);
+    const stale=await seed({nonce:6});
+    await admin.query("UPDATE sewrelay.orders SET revision=revision+1,intake_key=gen_random_uuid() WHERE owner_id=$1 AND id=$2",[owner,stale.orderId]);
+    await assert.rejects(reserve(stale),/stale/);
+    await assert.rejects(admin.query("UPDATE sewrelay.settlement_authorizations SET expires_at=now() WHERE id=$1",[input.authorizationId]));
+    await assert.rejects(admin.query("DELETE FROM sewrelay.settlement_evidence WHERE transaction_hash=$1",[input.conversionHash]));
+    const race=await seed({nonce:7});
+    const competitors=await Promise.allSettled([reserve(race),reserve({...race,requestKey:randomUUID()})]);
+    assert.deepEqual(competitors.map(item=>item.status).sort(),["fulfilled","rejected"]);
+    assert.equal(competitors.find(item=>item.status==="rejected").reason.code,"23505");
+    const request = {orderId:input.orderId,attemptId:same.attemptId,gasPlan};
+    assert.equal((await reconcileSyntheticSettlement(app,offline,ownerToken,{...request,observation:null},sdk)).status,"fixture_held");
+    await verifyWorkspace("Reconciliation on hold");
+    const restarted=new Pool({connectionString:offlineUrl});
+    try {
+      assert.equal((await readSyntheticSettlementForSession(app,ownerToken,input.orderId))[0].status,"fixture_held");
+      assert.deepEqual(await readSyntheticSettlementForSession(app,otherToken,input.orderId),[]);
+      await assert.rejects(reserveSyntheticSettlement(app,restarted,ownerToken,{...input,requestKey:randomUUID()},sdk),{code:"23505"});
+      const hash=fakeHash(), blockHash=fakeHash(), blockNumber="0x12";
+      await recordSyntheticSettlementHash(app,restarted,ownerToken,{...request,hash});
+      await assert.rejects(restarted.query("SELECT sewrelay.append_synthetic_settlement_event($1,$2,$3,$4,$5,$6)",
+        [owner,input.orderId,input.obligationId,same.attemptId,"verified_synthetic",hash]),{code:"42501"});
+      await assert.rejects(restarted.query("SELECT sewrelay.append_synthetic_settlement_transfer($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+        [owner,input.orderId,input.obligationId,same.attemptId,fakeHash(),blockHash,18,0,1,"9".repeat(64)]),{code:"22023"});
+      const observation={mode:"synthetic",expectedHash:hash,canonicalBlock:{hash:blockHash,number:blockNumber,finalized:true},
+        transaction:{...input.prepared.transaction,chainId:"0xa4ec",hash,blockHash,blockNumber},
+        receipt:{type:"0x2",transactionHash:hash,blockHash,blockNumber,status:"0x1",from:wallet,to:cngn,
+          gasUsed:"0x32",effectiveGasPrice:"0x3e8",l1Fee:"0x0",operatorFeeScalar:"0x0",operatorFeeConstant:"0x0",
+          logs:[{address:cngn,transactionHash:hash,blockHash,blockNumber,logIndex:"0x0",removed:false,
+            topics:[sdk.viem.toEventSelector("Transfer(address,address,uint256)"),sdk.viem.pad(wallet),sdk.viem.pad(recipient)],
+            data:sdk.viem.encodeAbiParameters([{type:"uint256"}],[100n])}]}};
+      await assert.rejects(reconcileSyntheticSettlement(app,restarted,ownerToken,
+        {...request,observation:{...observation,expectedHash:fakeHash()}},sdk),/stored attempt hash/);
+      assert.equal((await reconcileSyntheticSettlement(app,restarted,ownerToken,{...request,observation},sdk)).status,"fixture_verified");
+      assert.equal((await readSyntheticSettlementForSession(app,ownerToken,input.orderId))[0].status,"fixture_verified");
+      await verifyWorkspace("Fixture receipt verified");
+      assert.equal((await admin.query("SELECT state FROM sewrelay.orders WHERE owner_id=$1 AND id=$2",[owner,input.orderId])).rows[0].state,"intake");
+      const noMigration = await admin.connect();
+      try {
+        await noMigration.query("BEGIN");
+        await noMigration.query("ALTER VIEW sewrelay.synthetic_settlement_activity RENAME TO synthetic_settlement_activity_hidden");
+        assert.deepEqual(await readSyntheticSettlementForSession(noMigration,ownerToken,input.orderId),[]);
+      } finally {
+        await noMigration.query("ROLLBACK");
+        noMigration.release();
+      }
+    } finally { await restarted.end(); }
+  } finally { await offline.end(); }
 });

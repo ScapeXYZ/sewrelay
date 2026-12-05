@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { OrderJourney } from "../journey";
 import { orderProgress } from "../journey-status";
-import { OrderActivity } from "../activity";
+import { OrderActivity, SettlementFixtureActivity } from "../activity";
 import { Chip } from "../../ui/components";
 import { readOrderActivityForSession, readOrderConfirmationStatuses } from "../../../server/order-activity";
+import { readSyntheticSettlementForSession } from "../../../server/settlement";
 import { randomUUID } from "node:crypto";
 import { notFound } from "next/navigation";
 import { database } from "../../../server/db";
@@ -60,9 +61,10 @@ export default async function OrderDetail({ params, searchParams }: {
   const record = await readOrderForSession(database(), token, (await params).id);
   if (!record) notFound();
   const { order, quotes } = record;
-  const [confirmations, activity] = await Promise.all([
+  const [confirmations, activity, settlement] = await Promise.all([
     readOrderConfirmationStatuses(database(), token, order.id),
     readOrderActivityForSession(database(), token, order.id),
+    readSyntheticSettlementForSession(database(), token, order.id),
   ]);
   const confirmation = confirmations.get(order.id);
   const progress = orderProgress(order, confirmation?.status, confirmation?.appliesToStep);
@@ -87,6 +89,7 @@ export default async function OrderDetail({ params, searchParams }: {
       <p>Previous sourcing confirmation {confirmation.status}.</p>}
     {order.reference && !editing && <Link className="button-link" href={progress.target}>{progress.action}</Link>}
     <OrderActivity activity={activity} />
+    <SettlementFixtureActivity records={settlement} />
     {editing && <section className="panel form-panel" aria-label="Order revision">
       <h2>Revise order</h2>
       <OrderForm requestKey={requestKey} context={{ ...context, requestKey }} specification={order.specification ?? []}
