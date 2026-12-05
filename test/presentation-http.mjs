@@ -29,8 +29,13 @@ test("public presentation renders without an owner session or database", async t
       assert.match(html, /No firm quote, no swap, no payment\./);
       assert.match(html, /Made for the people who make things\./);
       assert.match(html, /Rate unavailable right now\./);
-      assert.match(await (await fetch(origin + "/login")).text(), /Welcome back/);
-      assert.match(await (await fetch(origin + "/judge/login")).text(), /Judge sign in/);
+      assert.match(html, /<canvas[^>]+role="img"/);
+      for (const [path, heading] of [["/login", /Welcome back/], ["/judge/login", /Judge sign in/]]) {
+        const signIn = await (await fetch(origin + path)).text();
+        assert.match(signIn, heading);
+        assert.match(signIn, /aria-label="Show password"/);
+        assert.match(signIn, /Back to home/);
+      }
     });
     await t.test("public evidence and agent disclose the indicative-only Textile scope", async () => {
       for (const page of ["/agent", "/evidence"]) {
@@ -68,4 +73,14 @@ test("public presentation renders without an owner session or database", async t
       assert.ok((await response.arrayBuffer()).byteLength > 0);
     });
   });
+});
+
+test("landing shows one USD₮ and a retrieval time on a validated fixture rate", async () => {
+  await withProduction(undefined, async ({ origin }) => {
+    const html = (await (await fetch(origin + "/")).text()).replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, "");
+    const visible = html.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]*>/g, "");
+    assert.match(visible, /1 USD₮\s*≈\s*1,400\.00 cNGN/);
+    assert.match(html, /Last successful retrieval <time dateTime="[^"]+">/);
+    assert.match(html, /No firm quote, no swap, no payment\./);
+  }, { textilePreview: "available" });
 });

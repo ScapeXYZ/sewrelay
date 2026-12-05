@@ -100,22 +100,22 @@ export default async function SourcingPage({ params, searchParams }: {
   const monetary = (value: string | undefined) => value === undefined ? "" : displayAmount(value,order.decimals);
   return <Workspace>
     <Link href={"/orders/" + order.id}>← Order detail</Link>
-    <div className="page-heading"><div><h1>{order.state === "sourcing" ? "Choose your supplier." : "Review your sourcing plan."}</h1><p className="status">{order.reference} · Order revision {order.revision}</p></div>
+    <div className="page-heading"><div><h1>{order.state === "sourcing" ? "Choose your supplier." : "Review your sourcing plan."}</h1><details><summary>Order reference</summary><p>{order.reference} · Revision {order.revision}</p></details></div>
       <Chip>{progress.label}</Chip>
     </div>
     <OrderJourney stage={progress.stage} />
     <nav className="sourcing-jump" aria-label="Order workflow">
-      <a href="#compare">Compare</a><a href="#spending-rules">Spending rules</a><a href="#approve">Approve</a><a href="#pay">Pay readiness</a>
+      <a href="#compare">Compare</a><a href="#spending-rules">Spending rules</a><a href="#approve">Confirm</a><a href="#pay">Payment readiness</a>
     </nav>
     <Banner><strong>Financial execution disabled.</strong> This workspace records sourcing decisions.</Banner>
-    <Suspense fallback={null}><TextilePreview /></Suspense>
     {status && notices[status] && <p className="notice" role="status">{notices[status]}</p>}
     <section className="panel form-panel" id="compare" aria-label="Quotation comparison">
-      <div className="page-heading"><h2>Supplier quotes</h2>{order.state === "sourcing" && order.reference && <Link className="button-link primary" href={`/orders/${order.id}/quotation`}>Add another quote</Link>}</div>
+      <div className="page-heading"><h2>{comparison.length ? "Compare supplier offers" : "Add your supplier offers."}</h2>{order.state === "sourcing" && order.reference && <Link className="button-link primary" href={`/orders/${order.id}/quotation`}>{comparison.length ? "Add another quote" : "Add supplier quotation"}</Link>}</div>
+      {comparison.length > 0 && order.specification?.length && <p>Requested quantity: {order.specification.map(item => `${item.quantity} ${item.unit}`).join(", ")}.</p>}
       {estimate && <p>Manual conversion estimate {estimate.rate.numerator}/{estimate.rate.denominator} {estimate.rate.to} per {estimate.rate.from}, source {estimate.source}, valid {formatTime(new Date(estimate.validFrom))} to {formatTime(new Date(estimate.expiresAt))}.</p>}
-      {comparison.length === 0 ? <p>No saved quotations yet.</p> : <ul className="comparison-grid">{comparison.map(({quote,historical,result}) =>
+      {comparison.length === 0 ? <p>Have a price from a supplier? Add it here and SewRelay will help you compare your options.</p> : <ul className="comparison-grid">{comparison.map(({quote,historical,result}) =>
         <li key={quote.id + ":" + quote.revision}>
-          <div className="page-heading"><h3>{quote.supplier_reference} · {quote.reference} · Revision {quote.revision}</h3>
+          <div className="page-heading"><h3>{quote.supplier_reference}</h3>
             <Chip warning={!result.eligible}>{result.eligible ? "Eligible" : "Ineligible"}</Chip></div>
           <p className="quote-total"><strong>{formatAtomic((BigInt(quote.materials) + BigInt(quote.labor)).toString(),quote.decimals)} {quote.currency}</strong></p>
           {best?.quote.id === quote.id && best.quote.revision === quote.revision && <p className="best-offer">{eligible.length === 1 ? "Only eligible offer" : difference === undefined ? "Lowest eligible total cost" : `${formatAtomic(difference.toString(), order.decimals)} ${order.currency} less than the next eligible offer`}</p>}
@@ -126,6 +126,7 @@ export default async function SourcingPage({ params, searchParams }: {
             <div><dt>Delivery deadline</dt><dd>{formatTime(quote.delivery_deadline)}</dd></div>
           </dl>
           <details><summary>Quote validity and evidence</summary><dl className="details">
+            <div><dt>Quote reference</dt><dd>{quote.reference} · Revision {quote.revision}</dd></div>
             <div><dt>Currency precision</dt><dd>{quote.currency} · {quote.decimals} decimals</dd></div>
             <div><dt>Validity</dt><dd>{formatTime(quote.valid_from)} to {formatTime(quote.expires_at)}</dd></div>
             <div><dt>Evidence</dt><dd>{quote.source_evidence}<br /><code>{quote.sha256 ?? "Hash unavailable"}</code></dd></div>
@@ -141,6 +142,7 @@ export default async function SourcingPage({ params, searchParams }: {
           </SourcingForm>}
         </li>)}</ul>}
     </section>
+    <Suspense fallback={null}><TextilePreview /></Suspense>
     <section className="panel form-panel" aria-label="Approved recipient registry">
       <h2>Approved recipient registry</h2>
       <p>Enter addresses yourself. Format validation and your confirmation note do not establish wallet ownership.</p>

@@ -28,7 +28,7 @@ export default async function NewQuote({ params, searchParams }: {
   } : {};
   return <Workspace>
     <Link href={"/orders/" + order.id}>← Order detail</Link>
-    <h1>{quote ? "Revise quotation" : "Manual quotation"}</h1>
+    <h1>{quote ? "Revise quotation" : "Add supplier quotation"}</h1>
     <p className="status">{order.reference ?? order.id} · Revision {order.revision}</p>
     <OrderJourney stage="Compare" />
     <section className="panel form-panel" aria-label="Manual supplier quotation">

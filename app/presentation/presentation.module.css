@@ -33,7 +33,7 @@
 .landingHeader .nav { align-items: center; gap: var(--space-2) var(--space-4); }
 .landingHeader .nav a { justify-content: center; min-width: 44px; font-size: var(--text-base); }
 .landingHeader .nav a:last-child { min-height: 47px; }
-.landingHeader .nav a:last-child:hover { background: var(--ink); text-decoration: none; }
+.landingHeader .nav a:last-child:hover { background: var(--primary); color: var(--surface); text-decoration: none; }
 .landingMain { padding-block: clamp(24px, 4vw, 40px); min-height: auto; }
 .landingFooter .footerInner { border-top: 1px solid var(--border); font-size: var(--text-small); }
 

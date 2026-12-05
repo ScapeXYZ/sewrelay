@@ -958,7 +958,7 @@ test("production HTTP rejects cross-origin mutations and isolates revision pages
     });
     assert.ok(id);
     const detail = "/orders/" + id;
-    const confirm = await formAt(detail, contextForm(id), "Confirm intake and start sourcing", cookie);
+    const confirm = await formAt(detail, contextForm(id), "Confirm &amp; compare suppliers", cookie);
     await checkMutation("confirmIntakeAction", detail, confirm, cookie, async () => {
       assert.equal((await readOrderForSession(app, token, id)).order.state, "sourcing");
       const { rows } = await app.query("SELECT next_state FROM sewrelay.events WHERE owner_id=$1 AND order_id=$2", [owner, id]);
@@ -2435,8 +2435,8 @@ test("P08-A owner pages render real activity, next action and the payment bounda
   await withProduction(appUrl, async ({origin})=>{
     const page = async (path,session=token)=>fetch(origin+path,{headers:{cookie:"sewrelay_session="+session}});
     const empty = await (await page("/orders/"+draft)).text();
-    assert.match(empty,/Intake incomplete/);
-    assert.match(empty,/No activity recorded yet/);
+    assert.match(empty,/Ready for review/);
+    assert.doesNotMatch(empty,/id="order-activity"/);
     const list = await (await page("/orders")).text();
     assert.match(list,/Sourcing confirmed/);
     assert.ok(list.includes("/orders/"+id+"/sourcing#approve"));

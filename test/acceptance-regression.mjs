@@ -180,7 +180,7 @@ test("synthetic production already protects the five original actions across ori
     const { rows: [{ id }] } = await app.query("SELECT id FROM sewrelay.orders WHERE owner_id=$1 AND reference=$2",
       [owner,order.get("Order identifier")]);
     const detail = "/orders/" + id;
-    const confirmation = await formAt(detail,contextForm(id),"Confirm intake and start sourcing");
+    const confirmation = await formAt(detail,contextForm(id),"Confirm &amp; compare suppliers");
     await exercise(detail,confirmation,"confirm intake",cookie);
     const quotation = await formAt(detail + "/quotation",quoteForm(id),"Save manual quotation");
     await exercise(detail + "/quotation",quotation,"record quotation",cookie);

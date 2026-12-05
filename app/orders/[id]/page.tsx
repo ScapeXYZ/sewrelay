@@ -21,7 +21,7 @@ function OrderTerms({ order }: { order: Omit<OrderDetail, "state" | "state_versi
     <li key={i}><strong>{item.quantity} {item.unit}</strong> · {item.description}</li>)}</ul>
     : <p>No intake specification is stored for this order.</p>}
     <dl className="details">
-    <div><dt>Revenue</dt><dd>{formatAtomic(order.revenue, order.decimals)} {order.currency} ({order.decimals} decimals)</dd></div>
+    <div><dt>Customer payment</dt><dd>{formatAtomic(order.revenue, order.decimals)} {order.currency} ({order.decimals} decimals)</dd></div>
     <div><dt>Delivery deadline</dt><dd>{order.delivery_deadline ? formatTime(order.delivery_deadline) : "Unavailable"}</dd></div>
     <div><dt>Evidence reference</dt><dd>{order.source_evidence ?? "Unavailable"}</dd></div>
     <div><dt>Unresolved fields</dt><dd>{order.unresolved_fields ? order.unresolved_fields.join(", ") || "None" : "Unavailable"}</dd></div>
@@ -79,17 +79,15 @@ export default async function OrderDetail({ params, searchParams }: {
   return <Workspace>
     <Link href="/orders">← Orders</Link>
     <div className="page-heading">
-      <div><h1>{order.reference ?? order.id}</h1><p className="status">Revision {order.revision}</p></div>
-      <Chip>{progress.label}</Chip>
+      <div><h1>{order.specification?.[0]?.description ?? order.reference ?? "Order details"}</h1></div>
+      <Chip>{order.state === "intake" && order.reference && order.specification && order.unresolved_fields?.length === 0 ? "Ready for review" : progress.label}</Chip>
     </div>
     <OrderJourney stage={progress.stage} />
     {success && <p className="notice" role="status">{success}</p>}
     <p>Payments are unavailable. A sourcing confirmation records your decision without authorizing a payment.</p>
     {confirmation && !confirmation.appliesToStep && confirmation.status !== "current" &&
       <p>Previous sourcing confirmation {confirmation.status}.</p>}
-    {order.reference && !editing && <Link className="button-link" href={progress.target}>{progress.action}</Link>}
-    <OrderActivity activity={activity} />
-    <SettlementFixtureActivity records={settlement} />
+    {order.state !== "intake" && order.reference && !editing && <Link className="button-link" href={progress.target}>{progress.action}</Link>}
     {editing && <section className="panel form-panel" aria-label="Order revision">
       <h2>Revise order</h2>
       <OrderForm requestKey={requestKey} context={{ ...context, requestKey }} specification={order.specification ?? []}
@@ -98,10 +96,11 @@ export default async function OrderDetail({ params, searchParams }: {
           "Evidence reference": order.source_evidence!, "Unresolved fields": order.unresolved_fields!.join("\n") }} />
     </section>}
     <section id="order-specification" className="panel form-panel" aria-label="Order detail">
-      <h2>Order specification</h2>
+      <h2>Order details</h2>
       <OrderTerms order={order} />
+      <details><summary>Order reference and revision</summary><p>{order.reference ?? order.id} · Revision {order.revision}</p></details>
       {order.state === "intake" && order.reference && (order.unresolved_fields?.length
-        ? <p>Resolve the listed fields in a new revision before confirming intake.</p>
+        ? <p>Update the order with the missing details before confirming.</p>
         : <ConfirmIntakeForm {...context} requestKey={randomUUID()} />)}
       {canEdit && !editing && <Link className="primary button-link" href={`/orders/${order.id}?edit=order`}>Revise order</Link>}
       {record.orderHistory.length > 0 && <details><summary>Previous order revisions</summary>
@@ -129,5 +128,7 @@ export default async function OrderDetail({ params, searchParams }: {
       {order.state === "sourcing" && order.reference && <Link className="primary button-link"
         href={"/orders/" + order.id + "/quotation"}>Add manual quotation</Link>}
     </section>
+    {activity.length > 0 && <OrderActivity activity={activity} />}
+    <SettlementFixtureActivity records={settlement} />
   </Workspace>;
 }

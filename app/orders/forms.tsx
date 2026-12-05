@@ -26,7 +26,7 @@ export function MutationForm({ action, button, children, capture }: {
 function Field({ name, label = name, type = "text", max = 128, optional = false, values, readOnly = false }: {
   name: string; label?: string; type?: string; max?: number; optional?: boolean; values?: Values; readOnly?: boolean;
 }) {
-  return <label>{label}{optional && " (optional)"}<input name={name} type={type} maxLength={max} defaultValue={values?.[name]} readOnly={readOnly}
+  return <label>{label}{optional && " (optional)"}<input onInvalid={event => { const details = event.currentTarget.closest("details"); if (details) details.open = true; }} name={name} type={type} maxLength={max} defaultValue={values?.[name]} readOnly={readOnly}
     required={!optional} inputMode={type === "text" && ["Quantity", "Decimals"].includes(name) ? "numeric" : undefined} /></label>;
 }
 
@@ -40,8 +40,8 @@ function CurrencyFields({ values }: { values: Values }) {
 }
 
 function UnresolvedFields({ values }: { values: Values }) {
-  return <label>Unresolved fields (optional)<textarea name="Unresolved fields" rows={2}
-    defaultValue={values["Unresolved fields"]} maxLength={12000} placeholder="One reference per line, e.g. material-color" /></label>;
+  return <label>What still needs checking? (optional)<textarea name="Unresolved fields" rows={2}
+    defaultValue={values["Unresolved fields"]} maxLength={12000} placeholder="One detail per line, such as fabric colour" /></label>;
 }
 
 export function OrderForm({ requestKey, context, values = {}, specification = [] }: {
@@ -49,16 +49,17 @@ export function OrderForm({ requestKey, context, values = {}, specification = []
 }) {
   const [items, setItems] = useState(Array.from({ length: specification.length || 1 }, (_, index) => index));
   const [nextItem, setNextItem] = useState(items.length);
+  const precision = useRef<HTMLInputElement>(null);
+  const precisionEdited = useRef(false);
   return <MutationForm action={context ? reviseOrderAction : createOrderAction} button={context ? "Save order revision" : "Create order"}>
     {context ? <ContextFields {...context} /> : <input type="hidden" name="Request key" value={requestKey} />}
-    <p className="hint">{context ? "Saving adds a revision to this order." : "New orders start at revision 1."} Enter date and time in UTC.</p>
-    <Field name="Order identifier" values={values} readOnly={!!context} />
+    {context && <p className="hint">Saving creates a new revision.</p>}
     {items.map((id, index) => <fieldset className="spec-item" key={id}>
-      <legend>Product requirements {index + 1}</legend>
+      <legend>Product {index + 1}</legend>
       <label>What are you making?<textarea name="Specification" required maxLength={4000} rows={2} defaultValue={specification[id]?.description} /></label>
       <div className="form-grid">
         <Field name="Quantity" label="How many?" max={16} values={specification[id] ? { Quantity: String(specification[id].quantity) } : {}} />
-        <Field name="Unit" values={specification[id] ? { Unit: specification[id].unit } : {}} />
+        <Field name="Unit" label="Unit (for example, pieces)" values={specification[id] ? { Unit: specification[id].unit } : {}} />
       </div>
       {items.length > 1 && <button type="button" className="quiet" onClick={() => setItems(items.filter(item => item !== id))}>
         Remove item {index + 1}
@@ -68,11 +69,22 @@ export function OrderForm({ requestKey, context, values = {}, specification = []
       setItems([...items, nextItem]);
       setNextItem(nextItem + 1);
     }}>Add another product</button>
-    <div className="form-section"><h2>Customer value and deadline</h2></div>
-    <CurrencyFields values={values} />
+    <div className="form-section"><h2>Customer payment and deadline</h2></div>
+    <label>Currency<select name="Currency" defaultValue={values.Currency ?? "USD"} onChange={event => {
+      if (!context && precision.current && !precisionEdited.current) {
+        precision.current.value = ["USDT", "CNGN"].includes(event.currentTarget.value) ? "6" : "2";
+      }
+    }}><option value="USD">US dollar (USD)</option><option value="NGN">Nigerian naira (₦)</option><option value="USDT">Tether (USD₮)</option><option value="CNGN">cNGN</option></select></label>
     <div className="form-grid"><Field name="Revenue" label="How much is the customer paying?" max={334} values={values} /><Field name="Delivery deadline" label="When is it needed? (UTC)" type="datetime-local" values={values} /></div>
-    <Field name="Evidence reference" values={values} />
-    <details className="form-advanced"><summary>Unresolved details</summary><div><UnresolvedFields values={values} /></div></details>
+    <p className="hint">Enter the deadline in UTC. For example, 3:00 p.m. in Nigeria is 2:00 p.m. UTC.</p>
+    <details className="form-advanced" open={!values["Evidence reference"]}><summary>References and details to check</summary><div>
+      <Field name="Order identifier" label="Order reference" values={{ ...values, "Order identifier": values["Order identifier"] ?? `ORD-${requestKey.replaceAll("-", "").slice(0, 16).toUpperCase()}` }} readOnly={!!context} />
+      <Field name="Evidence reference" label="Customer order evidence reference" values={values} />
+      <p className="hint">Use a reference you can trace back to the original customer order.</p>
+      <label>Accounting decimal places<input onInvalid={event => { const details = event.currentTarget.closest("details"); if (details) details.open = true; }} ref={precision} name="Decimals" inputMode="numeric" maxLength={3} defaultValue={values.Decimals ?? "2"} required onChange={() => { precisionEdited.current = true; }} /></label>
+      <p className="hint">This controls precision for the saved order. Onchain USD₮ and cNGN use six decimals.</p>
+      <UnresolvedFields values={values} />
+    </div></details>
   </MutationForm>;
 }
 
@@ -87,9 +99,9 @@ export function ContextFields({ orderId, revision, version, requestKey }: Contex
 }
 
 export function ConfirmIntakeForm(props: Context) {
-  return <MutationForm action={confirmIntakeAction} button="Confirm intake and start sourcing">
+  return <MutationForm action={confirmIntakeAction} button="Confirm & compare suppliers">
     <ContextFields {...props} />
-    <p className="hint">Confirm that the specification is complete and usable for sourcing.</p>
+    <p className="hint">Confirm the order details before comparing offers.</p>
   </MutationForm>;
 }
 
@@ -109,7 +121,7 @@ export function QuoteForm({ values = {}, edit, ...props }: Context & {
       <input type="hidden" name="Quotation record ID" value={edit.id} />
       <input type="hidden" name="Quote revision" value={edit.revision} />
     </>}
-    <p className="hint">Enter the supplier terms. Use UTC for dates and times. Pasted text is stored as private source evidence.</p>
+    <p className="hint">Enter the terms from a quotation you collected. Use UTC for times. Pasted text is stored privately as source evidence.</p>
     <div className="form-grid"><Field name="Supplier reference" values={values} /><Field name="Quotation identifier" values={values} readOnly={!!edit} /></div>
     <Field name="Recipient reference" values={values} />
     <p className="hint">Wallet control not verified</p>

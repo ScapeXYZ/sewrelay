@@ -6,6 +6,7 @@ import { brand } from "./brand";
 import { BrandMark } from "./ui/brand-mark";
 import { TextilePreview, TextileDisclosure } from "./orders/textile-preview";
 import { PublicShell } from "./presentation/shell";
+import { EarthGlobe } from "./earth-globe";
 import { LandingIcon } from "./landing-icon";
 import styles from "./landing.module.css";
 
@@ -25,36 +26,35 @@ export default function Home() {
   return <PublicShell page="/" startClassName={styles.cta} footer={
     <footer className={styles.footer}>
       <div className="frame">
-        <div className={styles.footerClosing}>
-          <h2>Your next great order starts here.</h2>
-          <Link className={styles.cta} href="/login">Get started <span aria-hidden="true">→</span></Link>
-        </div>
         <div className={styles.footerBody}>
           <div>
             <Link className={styles.footerBrand} href="/"><BrandMark />sewrelay.</Link>
             <p>Manage customer orders, compare local suppliers and prepare payment details.</p>
           </div>
-          <nav aria-label="Footer navigation">
-            <Link href="/login">Sign in</Link><a href="#workflow-title">How it works</a>
+          <nav aria-label="Product">
+            <strong>Product</strong><a href="#workflow-title">How it works</a>
           </nav>
-          <nav aria-label="Rate preview sources">
+          <nav aria-label="Integrations">
+            <strong>Integrations</strong>
             <a href="https://celo.org/">Celo</a><a href="https://fx-docs.textilecredit.com/">Textile FX</a>
+          </nav>
+          <nav aria-label="Project links">
+            <strong>Project</strong><Link href="/agent">Agent identity</Link><Link href="/evidence">Evidence</Link><a href={brand.repository}>GitHub</a>
           </nav>
         </div>
         <details className={styles.footerStatus}><summary>Project status</summary><p>{brand.pilotStatus}</p></details>
         <div className={styles.footerEnd}>
           <small>© 2026 SewRelay</small>
-          <nav aria-label="Project links">
-            <Link href="/agent">Agent</Link><Link href="/evidence">Evidence</Link><a href={brand.repository}>GitHub</a>
-          </nav>
         </div>
       </div>
     </footer>
   }>
     <section className={styles.hero} aria-labelledby="landing-title">
-      <h1 id="landing-title">From global orders to local payments.</h1>
+      <div className={styles.heroContent}><h1 id="landing-title">From global orders to local payments.</h1>
       <p className={styles.lead}>Manage customer orders, compare local suppliers and see what’s ready for payment, all in one place.</p>
       <Link className={styles.cta} href="/login">Get started <span aria-hidden="true">→</span></Link>
+      </div>
+      <figure className={styles.globe}><EarthGlobe /><figcaption>Illustrative connections</figcaption></figure>
     </section>
     <section className={styles.rate} aria-labelledby="rate-title">
       <header className={styles.rateHeader}><h2 id="rate-title">From dollars to naira</h2><span>Rate preview</span></header>
