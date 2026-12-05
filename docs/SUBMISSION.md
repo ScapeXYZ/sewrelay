@@ -1,14 +1,16 @@
 # SewRelay submission review
 
-Pilot stage. No independent pilot was secured.
+A tailor buying fabric needs to know which supplier can deliver on time and stay within budget. SewRelay brings the order, quotations and spending rules into one workspace so the owner can compare offers and record a choice. Choosing a supplier does not move money.
 
-SewRelay is a procurement workspace for small makers. The owner can record an order, enter supplier quotes, compare eligible offers, and record a sourcing confirmation against exact reviewed terms. Recorded extraction fixtures can suggest fields after consent and human review. Manual quotation entry works for other input. A separate rate-limited judge login shows read-only synthetic examples.
+The owner can record and revise orders, enter quotations manually or review matching recorded extraction suggestions, and confirm the selected supplier. Judges can explore three fictional examples in the [read-only judge workspace](https://sewrelay.185.7.81.139.sslip.io/judge/login), using credentials supplied separately through the approved submission channel.
+
+The [hosted release](https://sewrelay.185.7.81.139.sslip.io/) is the recorded deployment at `4ce7e9c`. It remains distinct from the local candidate. Migration 022 is absent from the hosted release and payment execution is unavailable. Local milestones are `ca29367` for offline cNGN payout preparation and verification and `4287c28` for persistent settlement and order workspace integration. These milestones use synthetic evidence and do not authorize live activity. [Offline settlement design](tier-2-settlement-design.md)
+
+Pilot stage. All demonstration orders and quotations are synthetic. No independent pilot was secured, and independent recipient wallet control remains unverified.
 
 Reads Textile's public indicative preview on Celo mainnet. No firm quote, no swap, no payment.
 
-All demonstration orders and quotations are synthetic. A sourcing confirmation records a decision without authorizing money movement. Supplier payments are unavailable, and recipient wallet control remains unverified.
-
-- **Textile.** The owner-local keyless helper passed offline verification and the final dual-RPC preflight. A tagged 1 USDT approval succeeded on Celo mainnet. The subsequent recovery reached quoted status in review-only mode, but no executable firm quote was independently established. No swap or supplier payment was executed. The allowance was subsequently revoked. Direct execution is closed for this release. Tier 2 settlement remains roadmap only. [Release outcome](textile-release-outcome.md) | [Publication manifest](evidence/tier-one-execution.json)
+- **Textile.** The owner-local keyless helper passed offline verification and the final dual-RPC preflight. A tagged 1 USDT approval succeeded on Celo mainnet. The subsequent recovery reached quoted status in review-only mode, but no executable firm quote was independently established. No swap or supplier payment was executed. The allowance was subsequently revoked. Direct execution is closed for this release. The local candidate supports offline Tier 2 payout preparation and persistent fixture reconciliation. [Release outcome](textile-release-outcome.md) | [Publication manifest](evidence/tier-one-execution.json)
 - **AI.** One controlled synthetic OpenAI evaluation passed with six of six grounded values matching the precommitted answer key. The owner reviewed the persisted values through read-only SQL, not the application review screen. The suggestion remains unaccepted in the application. This does not establish broader live acceptance. The hosted experience remains fixture-only with manual fallback. [Acceptance evidence](evidence/ai-eval/openai-b4-acceptance.md) | [Owner review](evidence/ai-eval/openai-b4-owner-review.md)
 - **Altana.** The pinned SDK returned a wildcard EIP-7702 authorization with chain ID 0. That exceeds the approved scope, so provisioning is excluded. [Chain-scope evidence](evidence/m1/provisioning-chain-scope.md)
 - **Outreach.** The [outreach log](pilot/outreach-log.md) contains no recorded entries. No independent pilot, independent transaction or verified commercial outcome was secured.
@@ -44,7 +46,7 @@ The registration is identity evidence. It does not establish sponsor execution o
 
 Build with Node.js 24.14.1 and use PostgreSQL 16 with migrations 001–016 and 021 for the fixture-only review database. Follow the [README](../README.md) for restricted roles, account seeding, the offline suites and the production build. Use only clearly labeled synthetic data for the demo.
 
-Open / for the landing page, /login for the owner workspace, /judge/login for read-only synthetic access, /agent for the ERC-8004 identity, and /evidence for the independent-pilot disclosure, registration receipt and separate team execution panel. Use the [December 6 recording script](DEMO-DECEMBER-6.md). Live extraction remains disabled in the hosted application. Show the Textile preview and the empty conversion evidence panel.
+Open / for the landing page, /login for the owner workspace, /judge/login for read-only synthetic access, /agent for the ERC-8004 identity, and /evidence for the independent-pilot disclosure, registration receipt and separate team execution panel. Use the [December 6 recording script](DEMO-DECEMBER-6.md). Live extraction remains disabled in the hosted application. Show the Textile preview when available and the evidence supported by the release being recorded. Migration 022 is for isolated offline development only.
 
 ## External market context
 
