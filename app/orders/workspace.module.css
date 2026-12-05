@@ -14,3 +14,9 @@
 .account {position:relative;}
 .account summary {font-weight:650;}
 .account form {position:absolute;right:0;z-index:2;padding:.65rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-2);white-space:nowrap;}
+
+.activity { list-style: none; margin: 0; padding: 0; }
+.activity li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 var(--space-4); padding-block: var(--space-2); }
+.activity li + li { border-top: 1px solid var(--border); }
+.activity p { margin-block: var(--space-2) 0; }
+.activity time { color: var(--muted); }

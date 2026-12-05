@@ -1,7 +1,9 @@
 import { TextilePreview } from "../../textile-preview";
 import Link from "next/link";
 import { Suspense } from "react";
-import { OrderJourney, orderStage } from "../../journey";
+import { OrderJourney } from "../../journey";
+import { orderProgress } from "../../journey-status";
+import { readOrderConfirmationStatuses } from "../../../../server/order-activity";
 import { randomUUID } from "node:crypto";
 import { notFound } from "next/navigation";
 import { database } from "../../../../server/db";
@@ -80,6 +82,8 @@ export default async function SourcingPage({ params, searchParams }: {
   const data = await readSourcingForSession(database(),token,(await params).id);
   if (!data) notFound();
   const { order, policy, proposal, comparison, approvals, financial, paymentAuthorization, recipients, review } = data;
+  const confirmation = (await readOrderConfirmationStatuses(database(), token, order.id)).get(order.id);
+  const progress = orderProgress(order, confirmation?.status, confirmation?.appliesToStep);
   const suppliers = [...new Map(comparison.filter(item => !item.historical).map(item => [item.quote.supplier_id,item])).values()];
   const selected = proposal && comparison.find(item => item.quote.id === proposal.quote_id && item.quote.revision === proposal.quote_revision);
   const eligible = comparison.filter(({historical,result}) => !historical && result.eligible && result.decision?.metrics);
@@ -97,9 +101,9 @@ export default async function SourcingPage({ params, searchParams }: {
   return <Workspace>
     <Link href={"/orders/" + order.id}>← Order detail</Link>
     <div className="page-heading"><div><h1>{order.state === "sourcing" ? "Choose your supplier." : "Review your sourcing plan."}</h1><p className="status">{order.reference} · Order revision {order.revision}</p></div>
-      <Chip>{stateLabel(order.state)}</Chip>
+      <Chip>{progress.label}</Chip>
     </div>
-    <OrderJourney stage={orderStage(order.state)} />
+    <OrderJourney stage={progress.stage} />
     <nav className="sourcing-jump" aria-label="Order workflow">
       <a href="#compare">Compare</a><a href="#spending-rules">Spending rules</a><a href="#approve">Approve</a><a href="#pay">Pay readiness</a>
     </nav>

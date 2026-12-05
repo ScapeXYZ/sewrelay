@@ -34,7 +34,7 @@ export function Banner({ children }: { children: ReactNode }) {
   return <p className={styles.banner}>{children}</p>;
 }
 
-export function Stepper({ steps, current }: { steps: string[]; current: string }) {
+export function Stepper({ steps, current }: { steps: string[]; current: string | null }) {
   return <ol className={styles.stepper} aria-label="Sourcing steps">
     {steps.map(step => <li key={step} aria-current={current === step ? "step" : undefined}>{step}</li>)}
   </ol>;

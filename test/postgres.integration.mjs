@@ -14,6 +14,7 @@ import { mutateSourcingForSession, readSourcingForSession } from "../server/sour
 import { saveRecipientForSession } from "../server/recipients.ts";
 import { buildSourcingReview } from "../server/sourcing-review.ts";
 import { paymentAuthorizationBoundary } from "../server/authorization-boundary.ts";
+import { readOrderActivityForSession, readOrderConfirmationStatuses } from "../server/order-activity.ts";
 import { listFixtureSuggestionsForSession, listFixtureValidationForSession, storeFixtureSuggestionForSession } from "./extraction-legacy-fixture.ts";
 import * as legacyExtractionService from "./extraction-legacy-fixture.ts";
 import * as extractionService from "../server/extraction/service.ts";
@@ -728,6 +729,7 @@ test("synthetic expired sourcing approval is retained and never database-current
   await admin.query("INSERT INTO sewrelay.sourcing_approvals(owner_id,order_id,proposal_id,nonce,request_key,canonical,digest,recorded_at,expires_at,recipient_id,recipient_revision,approval_type) VALUES($1,$2,$3,$3,$4,$5,$6,'2020-01-01T00:00:00Z','2021-01-01T00:00:00Z',$7,$8,'sourcing_confirmation')",
     [owners[0],id,proposal.id,randomUUID(),serialized,digest,recipient.supplier_id,recipient.revision]);
   assert.equal((await readSourcingForSession(app,token,id)).approvals[0].current,false);
+  assert.deepEqual((await readOrderConfirmationStatuses(app,token,id)).get(id), {status:"expired",appliesToStep:true});
   assert.equal((await app.query("SELECT 1 FROM sewrelay.current_sourcing_approvals WHERE owner_id=$1 AND order_id=$2",[owners[0],id])).rowCount,0);
 });
 
@@ -2393,4 +2395,56 @@ test("judge session is read only and outside owner and provider authorization", 
   await assert.rejects(app.query("UPDATE sewrelay.judge_examples SET title='changed'"),{code:"42501"});
   await logoutJudge(app,judge.token);
   assert.equal((await readJudgeWorkspace(app,judge.token)).status,"unauthorized");
+});
+
+test("P08-A reads persisted chronological order activity without leaking across owners", async () => {
+  const draft = await createOrderForSession(app,token,orderForm());
+  assert.deepEqual(await readOrderActivityForSession(app,token,draft), []);
+  const { id, record } = await approvedCandidate();
+  await extractionService.runOrderExtractionFixtureForSession(app,token, {
+    orderId:id,expectedRevision:1,fixtureId:"synthetic-pidgin-order",
+  });
+  assert.equal((await readOrderConfirmationStatuses(app,token,id)).size,0);
+  await mutateSourcingForSession(app,token,sourcingForm(record,"approve",approveFields(record)));
+  const activity = await readOrderActivityForSession(app,token,id);
+  assert.deepEqual(activity.map(({source,detail})=>[source,detail]),[
+    ["state","intake:sourcing"],["owner","quotation_source"],["owner","policy"],
+    ["comparison","proposal"],["decision","reviewed"],["fixture","suggested"],["decision","confirmed"],
+  ]);
+  assert.ok(activity.every((row,i)=>i===0 || row.at>=activity[i-1].at));
+  assert.ok(activity.every(row=>Object.keys(row).sort().join(",")==="at,detail,source"));
+  assert.deepEqual(await readOrderActivityForSession(app,otherToken,id), []);
+  assert.equal((await readOrderConfirmationStatuses(app,otherToken,id)).size,0);
+  await assert.rejects(readOrderActivityForSession(app,undefined,id),/unauthorized/);
+  assert.deepEqual((await readOrderConfirmationStatuses(app,token,id)).get(id),{status:"current",appliesToStep:true});
+  await mutateSourcingForSession(app,token,sourcingForm(record,"reopen"));
+  assert.deepEqual((await readOrderConfirmationStatuses(app,token,id)).get(id),{status:"superseded",appliesToStep:false});
+});
+
+test("P08-A owner pages render real activity, next action and the payment boundary", async () => {
+  const draft = await createOrderForSession(app,token,orderForm());
+  const { id, record } = await approvedCandidate();
+  await extractionService.runOrderExtractionFixtureForSession(app,token, {
+    orderId:id,expectedRevision:1,fixtureId:"synthetic-pidgin-order",
+  });
+  await mutateSourcingForSession(app,token,sourcingForm(record,"approve",approveFields(record)));
+  await withProduction(appUrl, async ({origin})=>{
+    const page = async (path,session=token)=>fetch(origin+path,{headers:{cookie:"sewrelay_session="+session}});
+    const empty = await (await page("/orders/"+draft)).text();
+    assert.match(empty,/Intake incomplete/);
+    assert.match(empty,/No activity recorded yet/);
+    const list = await (await page("/orders")).text();
+    assert.match(list,/Sourcing confirmed/);
+    assert.ok(list.includes("/orders/"+id+"/sourcing#approve"));
+    const html = await (await page("/orders/"+id)).text();
+    const activity = /<section[^>]+id="order-activity"[^>]*>[\s\S]*?<\/section>/.exec(html)?.[0];
+    assert.ok(activity);
+    assert.match(activity,/Deterministic comparison[\s\S]*Fixture-based extraction[\s\S]*Non-financial sourcing confirmation recorded/);
+    assert.doesNotMatch(activity,/masked_source|prepared_input|Evidence reference|Recipient reference/);
+    assert.match(html,/Payments are unavailable\./);
+    const denied = await page("/orders/"+id,otherToken);
+    const deniedHtml = await denied.text();
+    assert.doesNotMatch(deniedHtml,/id="order-activity"|Fixture-based extraction|Sourcing confirmed/);
+    assert.ok(denied.status===404 || /NEXT_HTTP_ERROR_FALLBACK;404/.test(deniedHtml));
+  });
 });

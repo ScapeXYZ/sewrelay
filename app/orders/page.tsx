@@ -5,12 +5,13 @@ import { readOrderForSession } from "../../server/intake";
 import { formatAtomic, formatTime } from "../ui/format";
 import { ButtonLink } from "../ui/components";
 import { ownerSession, Workspace } from "./workspace";
-import { orderStage } from "./journey";
+import { orderProgress } from "./journey-status";
+import { readOrderConfirmationStatuses } from "../../server/order-activity";
 
 export default async function OrdersPage() {
   const token = await ownerSession();
   const db = database();
-  const rows = await listOrders(db, token);
+  const [rows, confirmations] = await Promise.all([listOrders(db, token), readOrderConfirmationStatuses(db, token)]);
   const orders = await Promise.all(rows.map(async row => (await readOrderForSession(db, token, row.id))?.order));
   return <Workspace>
     <div className="work-intro"><h1>Let's get to work.</h1><p>What are you making today?</p></div>
@@ -22,20 +23,18 @@ export default async function OrdersPage() {
       {orders.length === 0 ? <p>No orders yet. Start a new order to get going.</p> :
         <div className="order-stack" aria-label="Saved orders">{orders.map(order => {
           if (!order) return null;
-          const stage = orderStage(order.state);
-          const href = `/orders/${order.id}`;
-          const nextAction = stage === "Order" || !order.reference ? "Finish order details" : stage === "Compare" ? "Compare suppliers" : "Review your choice";
-          const target = stage === "Order" || !order.reference ? href : href + (stage === "Compare" ? "/sourcing#compare" : "/sourcing#approve");
-          const progress = stage === "Order" ? 1 : stage === "Compare" ? 2 : 3;
+          const confirmation = confirmations.get(order.id);
+          const { label, stage, progress, action, target } = orderProgress(order, confirmation?.status, confirmation?.appliesToStep);
           return <article key={order.id} className="order-card compact-order" aria-label={order.reference ?? order.id}>
             <div className="order-overview"><div>
               <h3>{order.specification?.[0]?.description ?? order.reference ?? order.id}</h3>
               <p>{order.specification?.map(item => `${item.quantity} ${item.unit}`).join(" · ") || "Quantity unavailable"}</p>
             </div><p className="order-value">{formatAtomic(order.revenue, order.decimals)} {order.currency}<small>Customer order value</small></p></div>
             <div className="order-footer">
-              <div className="order-progress"><label htmlFor={`progress-${order.id}`}>{stage} · Step {progress} of 4</label>
-                <progress id={`progress-${order.id}`} value={progress} max={4} /></div>
-              <ButtonLink href={target}>{nextAction}</ButtonLink>
+              <div className="order-progress"><strong>{label}</strong>
+                {progress !== null && <><div><label htmlFor={`progress-${order.id}`}>{stage} · Step {progress} of 4</label></div>
+                <progress id={`progress-${order.id}`} value={progress} max={4} /></>}</div>
+              <ButtonLink href={target}>{action}</ButtonLink>
             </div>
             <details><summary>Order details</summary><dl className="details">
               <div><dt>Reference</dt><dd>{order.reference ?? order.id}</dd></div>

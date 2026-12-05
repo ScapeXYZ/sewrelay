@@ -1,5 +1,9 @@
 import Link from "next/link";
-import { OrderJourney, orderStage } from "../journey";
+import { OrderJourney } from "../journey";
+import { orderProgress } from "../journey-status";
+import { OrderActivity } from "../activity";
+import { Chip } from "../../ui/components";
+import { readOrderActivityForSession, readOrderConfirmationStatuses } from "../../../server/order-activity";
 import { randomUUID } from "node:crypto";
 import { notFound } from "next/navigation";
 import { database } from "../../../server/db";
@@ -56,6 +60,12 @@ export default async function OrderDetail({ params, searchParams }: {
   const record = await readOrderForSession(database(), token, (await params).id);
   if (!record) notFound();
   const { order, quotes } = record;
+  const [confirmations, activity] = await Promise.all([
+    readOrderConfirmationStatuses(database(), token, order.id),
+    readOrderActivityForSession(database(), token, order.id),
+  ]);
+  const confirmation = confirmations.get(order.id);
+  const progress = orderProgress(order, confirmation?.status, confirmation?.appliesToStep);
   const context = { orderId: order.id, revision: order.revision, version: order.state_version };
   const { saved, edit } = await searchParams;
   const canEdit = !!order.reference && !!order.specification && ["intake", "sourcing"].includes(order.state);
@@ -68,12 +78,15 @@ export default async function OrderDetail({ params, searchParams }: {
     <Link href="/orders">← Orders</Link>
     <div className="page-heading">
       <div><h1>{order.reference ?? order.id}</h1><p className="status">Revision {order.revision}</p></div>
-      <span className="badge">{stateLabel(order.state)}</span>
+      <Chip>{progress.label}</Chip>
     </div>
-    <OrderJourney stage={orderStage(order.state)} />
+    <OrderJourney stage={progress.stage} />
     {success && <p className="notice" role="status">{success}</p>}
-    {order.reference && order.state !== "intake" && <Link className="button-link"
-      href={`/orders/${order.id}/sourcing`}>Compare quotations and review sourcing</Link>}
+    <p>Payments are unavailable. A sourcing confirmation records your decision without authorizing a payment.</p>
+    {confirmation && !confirmation.appliesToStep && confirmation.status !== "current" &&
+      <p>Previous sourcing confirmation {confirmation.status}.</p>}
+    {order.reference && !editing && <Link className="button-link" href={progress.target}>{progress.action}</Link>}
+    <OrderActivity activity={activity} />
     {editing && <section className="panel form-panel" aria-label="Order revision">
       <h2>Revise order</h2>
       <OrderForm requestKey={requestKey} context={{ ...context, requestKey }} specification={order.specification ?? []}
@@ -81,7 +94,7 @@ export default async function OrderDetail({ params, searchParams }: {
           Revenue: displayAmount(order.revenue, order.decimals), "Delivery deadline": order.delivery_deadline!.toISOString().slice(0, 16),
           "Evidence reference": order.source_evidence!, "Unresolved fields": order.unresolved_fields!.join("\n") }} />
     </section>}
-    <section className="panel form-panel" aria-label="Order detail">
+    <section id="order-specification" className="panel form-panel" aria-label="Order detail">
       <h2>Order specification</h2>
       <OrderTerms order={order} />
       {order.state === "intake" && order.reference && (order.unresolved_fields?.length
